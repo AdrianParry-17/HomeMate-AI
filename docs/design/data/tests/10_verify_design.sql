@@ -193,10 +193,17 @@ update workers set is_active = true where id = '22222222-0000-0000-0000-00000000
 -- AI context: FR-22 / NFR-07 — no worker names or phone numbers
 insert into ai_chat_messages (project_id, user_id, role, content)
 values ('11111111-0000-0000-0000-000000000001', auth.uid(), 'user', 'Tien xi mang thang nay?');
+-- The AI context reports only the last 30 days. Keep a relative-date fixture
+-- local to this check so fixed-date wage and crew assertions remain unchanged.
+begin;
+select public.upsert_attendance('11111111-0000-0000-0000-000000000001',
+  (now() at time zone 'Asia/Ho_Chi_Minh')::date - 1,
+  '[{"worker_id":"22222222-0000-0000-0000-000000000001","status":"full_day"}]');
 select pg_temp.ok('FR-22 / NFR-07: AI context has aliases, no names/phones',
   (select c::text not like '%Nguyen Van Tho%' and c::text not like '%0901234567%'
           and c::text not like '%Le Van Dien%' and c::text like '%Worker_01 (Mason)%'
    from (select public.get_ai_project_context('11111111-0000-0000-0000-000000000001') c) x));
+rollback;
 
 -- ---------------------------------------------------------------- crew C
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
