@@ -1,0 +1,46 @@
+name: Pull request checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: ESLint, build and Vitest coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Locate npm frontend and verify required scripts
+        id: web
+        run: node .github/scripts/locate-web.mjs
+      - name: Install locked dependencies
+        working-directory: ${{ steps.web.outputs.directory }}
+        run: npm ci
+      - name: ESLint
+        working-directory: ${{ steps.web.outputs.directory }}
+        run: npm run lint
+      - name: Production build
+        working-directory: ${{ steps.web.outputs.directory }}
+        run: npm run build
+      - name: Vitest with coverage
+        working-directory: ${{ steps.web.outputs.directory }}
+        run: npm exec --no -- vitest run --coverage --coverage.reporter=text --coverage.reporter=json-summary --coverage.reportsDirectory=coverage
+      - name: Upload coverage summary
+        uses: actions/upload-artifact@v7
+        with:
+          name: vitest-coverage
+          path: ${{ steps.web.outputs.directory }}/coverage/coverage-summary.json
+          if-no-files-found: error
