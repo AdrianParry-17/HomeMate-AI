@@ -11,10 +11,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  frontend:
-    name: ESLint, build and Vitest coverage
+  detect-frontend:
+    name: Detect frontend
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
+    outputs:
+      present: ${{ steps.web.outputs.present }}
+      directory: ${{ steps.web.outputs.directory }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -26,21 +29,60 @@ jobs:
       - name: Locate npm frontend and verify required scripts
         id: web
         run: node .github/scripts/locate-web.mjs
+
+  frontend:
+    name: ESLint, build and Vitest coverage
+    needs: detect-frontend
+    if: needs.detect-frontend.outputs.present == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ${{ needs.detect-frontend.outputs.directory }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
       - name: Install locked dependencies
-        working-directory: ${{ steps.web.outputs.directory }}
         run: npm ci
       - name: ESLint
-        working-directory: ${{ steps.web.outputs.directory }}
         run: npm run lint
       - name: Production build
-        working-directory: ${{ steps.web.outputs.directory }}
         run: npm run build
       - name: Vitest with coverage
-        working-directory: ${{ steps.web.outputs.directory }}
         run: npm exec --no -- vitest run --coverage --coverage.reporter=text --coverage.reporter=json-summary --coverage.reportsDirectory=coverage
       - name: Upload coverage summary
         uses: actions/upload-artifact@v7
         with:
           name: vitest-coverage
-          path: ${{ steps.web.outputs.directory }}/coverage/coverage-summary.json
+          path: ${{ needs.detect-frontend.outputs.directory }}/coverage/coverage-summary.json
           if-no-files-found: error
+
+  database:
+    name: Database migrations and PA3 (47 checks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-bookworm
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_DB: homemate_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d homemate_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Apply migrations and verify PA3 against the migrated schema
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash .github/scripts/check-pa3-db.sh
