@@ -1,0 +1,19 @@
+-- -----------------------------------------------------------------------------
+-- Make the crew-leader views read-only (fixes a write path that bypasses RLS).
+--
+-- worker_roster and attendance_sheet are security-definer views on purpose:
+-- they run as their owner so crew leaders can read worker names, which the
+-- owner-only RLS on public.workers would otherwise hide, while rates and phone
+-- numbers stay out of the view.
+--
+-- Problem: both views are simple enough to be auto-updatable, and the blanket
+-- grant in the rls_policies migration gave authenticated INSERT/UPDATE/DELETE
+-- on them. A write through such a view runs as the owner, skips the RLS on
+-- workers / attendance_records, and is not checked by the view's WHERE clause,
+-- so a crew leader could insert or move rows into any project.
+--
+-- Fix: keep SELECT only. Crew leaders record attendance through the RPC
+-- upsert_attendance, which checks the permission itself. anon already has no
+-- access (revoke all ... from anon in rls_policies).
+-- -----------------------------------------------------------------------------
+revoke insert, update, delete on public.worker_roster, public.attendance_sheet from authenticated;
