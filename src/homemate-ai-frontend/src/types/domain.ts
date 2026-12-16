@@ -27,6 +27,21 @@ export interface BudgetCategory {
   plannedAmount: number; // VND nguyên >= 0
 }
 
+export interface Expense {
+  id: string;
+  projectId: string;
+  categoryId: string;
+  stageId?: string;
+  itemName: string;
+  quantity: number;
+  unit: string;
+  unitPrice: number; // VND nguyên > 0
+  lineTotal: number; // VND nguyên = round(quantity * unitPrice)
+  transactionDate: string; // YYYY-MM-DD
+  note?: string;
+  createdAt?: string;
+}
+
 export interface StageSummary {
   id: string;
   name: string;
@@ -67,6 +82,7 @@ export interface Project {
   status: ProjectStatus;
   totalPlannedBudget: number; // VND
   categories: BudgetCategory[];
+  expenses?: Expense[];
   stages: StageSummary[];
 }
 
