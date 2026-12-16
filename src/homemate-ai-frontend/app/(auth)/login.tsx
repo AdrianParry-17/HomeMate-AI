@@ -23,7 +23,7 @@ export default function AuthScreen() {
   const [role, setRole] = useState<AccountRolePreference>("owner");
   const [fullName, setFullName] = useState("");
   const [identifier, setIdentifier] = useState("owner1@test.local");
-  const [password, setPassword] = useState("Password@123");
+  const [password, setPassword] = useState("Test@12345");
   const [newPassword, setNewPassword] = useState("");
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -68,16 +68,16 @@ export default function AuthScreen() {
       setIdentifier(
         role === "crew_leader" ? "crew1@test.local" : "owner1@test.local"
       );
-      setPassword("Password@123");
+      setPassword("Test@12345");
     }
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     setErrorMsg(null);
     setInfoMsg(null);
 
     if (mode === "signin") {
-      const res = signIn(identifier, password, role);
+      const res = await signIn(identifier, password, role);
       if (!res.ok) {
         setErrorMsg(res.error ?? "Sign in failed.");
         return;
@@ -87,7 +87,7 @@ export default function AuthScreen() {
     }
 
     if (mode === "signup") {
-      const res = signUp({
+      const res = await signUp({
         fullName,
         email: identifier,
         password,
@@ -103,7 +103,7 @@ export default function AuthScreen() {
     }
 
     if (mode === "forgot") {
-      const res = resetPassword(identifier, newPassword);
+      const res = await resetPassword(identifier, newPassword);
       if (!res.ok) {
         setErrorMsg(res.error ?? "Password reset failed.");
         return;
@@ -115,9 +115,9 @@ export default function AuthScreen() {
     }
   };
 
-  const handleVerifyEmail = () => {
+  const handleVerifyEmail = async () => {
     if (!unverifiedEmail) return;
-    const res = verifyEmail(unverifiedEmail);
+    const res = await verifyEmail(unverifiedEmail);
     if (res.ok) {
       setUnverifiedEmail(null);
       setMode("signin");

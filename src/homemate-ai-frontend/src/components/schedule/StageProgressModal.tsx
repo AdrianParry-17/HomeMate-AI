@@ -74,9 +74,9 @@ export function StageProgressModal({ visible, stage, onClose }: Props) {
     onClose();
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     setErrorMsg(null);
-    const res = updateStageProgress(stage.id, {
+    const res = await updateStageProgress(stage.id, {
       status: targetStatus,
       actualStartDate: actualStart,
       actualEndDate: actualEnd,

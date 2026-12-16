@@ -52,9 +52,9 @@ export function StageFormModal({ visible, editingStage, onClose }: Props) {
     onClose();
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     setErrorMsg(null);
-    const res = editingStage
+    const res = await (editingStage
       ? updateStage(editingStage.id, {
           name,
           plannedStartDate: plannedStart,
@@ -66,7 +66,7 @@ export function StageFormModal({ visible, editingStage, onClose }: Props) {
           name,
           plannedStartDate: plannedStart,
           plannedEndDate: plannedEnd,
-        });
+        }));
 
     if (!res.ok) {
       setErrorMsg(res.error ?? "Unable to save stage.");

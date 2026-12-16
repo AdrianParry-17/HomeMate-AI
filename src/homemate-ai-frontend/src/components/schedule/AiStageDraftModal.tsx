@@ -132,9 +132,9 @@ export function AiStageDraftModal({ visible, onClose }: Props) {
     );
   };
 
-  const handleConfirmSave = () => {
+  const handleConfirmSave = async () => {
     setErrorMsg(null);
-    const res = confirmStageDraft(drafts, saveMode);
+    const res = await confirmStageDraft(drafts, saveMode);
     if (!res.ok) {
       setErrorMsg(res.error ?? "Unable to confirm stage draft.");
       return;

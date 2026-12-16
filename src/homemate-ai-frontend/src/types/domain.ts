@@ -15,7 +15,7 @@ export interface UserProfile {
   email: string;
   phone?: string;
   fullName: string;
-  password: string; // Mock password cho luồng Sign In / Reset Password phía client
+  password?: string; // Only used by the old local mock; Supabase Auth keeps passwords
   emailVerified: boolean;
   defaultRole: AccountRolePreference;
 }
@@ -23,7 +23,7 @@ export interface UserProfile {
 export interface BudgetCategory {
   id: string;
   projectId: string;
-  name: "Rough Construction" | "Finishing" | "Labour" | "Contingency";
+  name: string; // 4 defaults (Rough Construction, Finishing, Labour, Contingency) + owner-added
   plannedAmount: number; // VND nguyên >= 0
 }
 

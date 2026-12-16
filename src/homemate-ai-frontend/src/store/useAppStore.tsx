@@ -1,10 +1,14 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
-import {
-  createDefaultCategories,
-  SEED_MEMBERSHIPS,
-  SEED_PROJECTS,
-  SEED_USERS,
-} from "../data/mockSeed";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import { ActivityIndicator, Platform, Text, View } from "react-native";
+import { isSupabaseConfigured, supabase } from "../lib/supabase";
+import { describeError, loadWorkspace } from "../services/projectRepository";
 import {
   AccountRolePreference,
   AiChatMessage,
@@ -23,7 +27,6 @@ import {
   STAGE_NOTE_MAX,
   validateStageFields,
 } from "../utils/stageRules";
-import { loadPersistedJson, savePersistedJson } from "../utils/storage";
 
 // BR-01 & AC-02: Each Household Owner can manage at most 2 active projects simultaneously
 export const MAX_ACTIVE_PROJECTS = 2;
@@ -66,15 +69,6 @@ interface StageProgressPatch {
   progressNote?: string;
 }
 
-interface PersistedState {
-  users: UserProfile[];
-  currentUserId: string | null;
-  projects: Project[];
-  currentProjectId: string | null;
-  memberships: ProjectMember[];
-  chatMessagesByProject?: Record<string, AiChatMessage[]>;
-}
-
 interface AppContextValue {
   users: UserProfile[];
   currentUser: UserProfile | null;
@@ -92,25 +86,25 @@ interface AppContextValue {
     identifier: string,
     password: string,
     preferredRoleContext?: AccountRolePreference
-  ) => ActionResult;
+  ) => Promise<ActionResult>;
   signUp: (params: {
     fullName: string;
     email: string;
     password: string;
     role: AccountRolePreference;
-  }) => ActionResult & { pendingVerificationEmail?: string };
-  verifyEmail: (email: string) => ActionResult;
-  resetPassword: (email: string, newPassword: string) => ActionResult;
-  signOut: () => void;
+  }) => Promise<ActionResult & { pendingVerificationEmail?: string }>;
+  verifyEmail: (email: string) => Promise<ActionResult>;
+  resetPassword: (email: string, newPassword: string) => Promise<ActionResult>;
+  signOut: () => Promise<void>;
 
   selectProject: (projectId: string) => ActionResult;
-  createProject: (input: CreateProjectInput) => ActionResult;
-  markProjectCompleted: (projectId: string) => ActionResult;
-  deleteProject: (projectId: string) => ActionResult;
+  createProject: (input: CreateProjectInput) => Promise<ActionResult>;
+  markProjectCompleted: (projectId: string) => Promise<ActionResult>;
+  deleteProject: (projectId: string) => Promise<ActionResult>;
 
-  inviteCrewLeader: (input: InviteCrewInput) => ActionResult;
-  acceptInvitation: (membershipId: string) => ActionResult;
-  declineInvitation: (membershipId: string) => ActionResult;
+  inviteCrewLeader: (input: InviteCrewInput) => Promise<ActionResult>;
+  acceptInvitation: (membershipId: string) => Promise<ActionResult>;
+  declineInvitation: (membershipId: string) => Promise<ActionResult>;
   updateMemberPermissions: (
     membershipId: string,
     patch: {
@@ -118,29 +112,33 @@ interface AppContextValue {
       canUpdateAssignedStages: boolean;
       assignedStageIds: string[];
     }
-  ) => ActionResult;
-  revokeMember: (membershipId: string) => ActionResult;
+  ) => Promise<ActionResult>;
+  revokeMember: (membershipId: string) => Promise<ActionResult>;
 
   // F02: Stage planning & progress
   confirmStageDraft: (
     drafts: StageDraft[],
     mode?: "replace" | "append"
-  ) => ActionResult;
-  addStage: (input: StageEditInput) => ActionResult;
-  updateStage: (stageId: string, input: StageEditInput) => ActionResult;
-  deleteStage: (stageId: string) => ActionResult;
-  moveStage: (stageId: string, direction: "up" | "down") => ActionResult;
+  ) => Promise<ActionResult>;
+  addStage: (input: StageEditInput) => Promise<ActionResult>;
+  updateStage: (stageId: string, input: StageEditInput) => Promise<ActionResult>;
+  deleteStage: (stageId: string) => Promise<ActionResult>;
+  moveStage: (stageId: string, direction: "up" | "down") => Promise<ActionResult>;
   updateStageProgress: (
     stageId: string,
     patch: StageProgressPatch
-  ) => ActionResult;
+  ) => Promise<ActionResult>;
 
-  // F04: AI Assistant chat messages scoped per project
+  // F04: AI Assistant chat messages scoped per project (kept in memory until
+  // the ask-assistant Edge Function stores them in ai_chat_messages).
   appendProjectChatMessages: (
     projectId: string,
     newMessages: AiChatMessage[]
   ) => void;
   clearProjectChat: (projectId: string) => void;
+
+  // Reloads projects and memberships from Supabase.
+  refresh: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | undefined>(undefined);
@@ -151,54 +149,93 @@ function isValidIsoDate(dateStr: string): boolean {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(dateStr);
 }
 
-export function AppProvider({ children }: { children: React.ReactNode }) {
-  const initialPersisted = useMemo(() => loadPersistedJson<PersistedState>(), []);
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-  const [users, setUsers] = useState<UserProfile[]>(
-    initialPersisted?.users?.length ? initialPersisted.users : SEED_USERS
+// Where Supabase sends the user back after e-mail links (verification, reset).
+function authRedirectUrl(): string | undefined {
+  if (Platform.OS === "web" && typeof window !== "undefined") {
+    return window.location.origin;
+  }
+  return undefined;
+}
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [authReady, setAuthReady] = useState(false);
+  const [sessionUser, setSessionUser] = useState<{ id: string; email?: string } | null>(
+    null
   );
-  const [currentUserId, setCurrentUserId] = useState<string | null>(
-    initialPersisted?.currentUserId ?? null
-  );
-  const [projects, setProjects] = useState<Project[]>(
-    initialPersisted?.projects?.length
-      ? initialPersisted.projects
-      : SEED_PROJECTS
-  );
-  const [currentProjectId, setCurrentProjectId] = useState<string | null>(
-    initialPersisted?.currentProjectId ?? null
-  );
-  const [memberships, setMemberships] = useState<ProjectMember[]>(
-    initialPersisted?.memberships?.length
-      ? initialPersisted.memberships
-      : SEED_MEMBERSHIPS
-  );
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [users, setUsers] = useState<UserProfile[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [memberships, setMemberships] = useState<ProjectMember[]>([]);
+  const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
+  const [dismissedInvitationIds, setDismissedInvitationIds] = useState<string[]>([]);
   const [chatMessagesByProject, setChatMessagesByProject] = useState<
     Record<string, AiChatMessage[]>
-  >(initialPersisted?.chatMessagesByProject ?? {});
+  >({});
 
-  useEffect(() => {
-    savePersistedJson<PersistedState>({
-      users,
-      currentUserId,
-      projects,
-      currentProjectId,
-      memberships,
-      chatMessagesByProject,
-    });
-  }, [
-    users,
-    currentUserId,
-    projects,
-    currentProjectId,
-    memberships,
-    chatMessagesByProject,
-  ]);
+  const clearWorkspace = useCallback(() => {
+    setCurrentUser(null);
+    setUsers([]);
+    setProjects([]);
+    setMemberships([]);
+    setCurrentProjectId(null);
+    setDismissedInvitationIds([]);
+    setChatMessagesByProject({});
+  }, []);
 
-  const currentUser = useMemo(
-    () => users.find((u) => u.id === currentUserId) ?? null,
-    [users, currentUserId]
+  const loadFor = useCallback(
+    async (user: { id: string; email?: string }) => {
+      const data = await loadWorkspace(user);
+      setCurrentUser(data.profile);
+      setUsers(data.users);
+      setProjects(data.projects);
+      setMemberships(data.memberships);
+      return data;
+    },
+    []
   );
+
+  const refresh = useCallback(async () => {
+    if (!sessionUser) return;
+    await loadFor(sessionUser);
+  }, [sessionUser, loadFor]);
+
+  // Restore the saved session on start and follow sign-in / sign-out events.
+  useEffect(() => {
+    if (!isSupabaseConfigured) {
+      setAuthReady(true);
+      return;
+    }
+    let cancelled = false;
+
+    supabase.auth.getSession().then(async ({ data }) => {
+      const user = data.session?.user;
+      if (user && !cancelled) {
+        setSessionUser({ id: user.id, email: user.email });
+        try {
+          await loadFor({ id: user.id, email: user.email });
+        } catch {
+          // The screen will show empty data; the user can sign in again.
+        }
+      }
+      if (!cancelled) setAuthReady(true);
+    });
+
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT" || !session) {
+        setSessionUser(null);
+        clearWorkspace();
+      } else {
+        setSessionUser({ id: session.user.id, email: session.user.email });
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      sub.subscription.unsubscribe();
+    };
+  }, [loadFor, clearWorkspace]);
 
   const accessibleProjects = useMemo(() => {
     if (!currentUser) return [];
@@ -208,8 +245,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         (m) =>
           m.projectId === proj.id &&
           m.status === "active" &&
-          (m.userId === currentUser.id ||
-            m.invitedEmail.toLowerCase() === currentUser.email.toLowerCase())
+          m.userId === currentUser.id
       );
     });
   }, [currentUser, projects, memberships]);
@@ -232,9 +268,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return memberships.filter(
       (m) =>
         m.status === "invited" &&
-        m.invitedEmail.toLowerCase() === currentUser.email.toLowerCase()
+        m.userId === currentUser.id &&
+        !dismissedInvitationIds.includes(m.id)
     );
-  }, [currentUser, memberships]);
+  }, [currentUser, memberships, dismissedInvitationIds]);
 
   const access = useMemo(
     () => resolveProjectAccess(currentUser, currentProject, memberships),
@@ -248,8 +285,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         (m) =>
           m.projectId === currentProject.id &&
           m.status === "active" &&
-          (m.userId === currentUser.id ||
-            m.invitedEmail.toLowerCase() === currentUser.email.toLowerCase())
+          m.userId === currentUser.id
       ) ?? null
     );
   }, [currentUser, currentProject, memberships, access.isOwner]);
@@ -261,6 +297,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     );
     if (access.isOwner) return sorted;
     if (!access.canUpdateAssignedStages || !activeCrewMembership) return [];
+    // RLS already returns only assigned stages; the filter keeps the UI consistent.
     return sorted.filter((st) =>
       activeCrewMembership.assignedStageIds.includes(st.id)
     );
@@ -271,187 +308,185 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return chatMessagesByProject[currentProject.id] ?? [];
   }, [currentProject, access.canReadWriteFinancialsAndAI, chatMessagesByProject]);
 
-  const signIn = (
+  // Runs a write, then reloads the workspace so every screen sees the new data.
+  const write = async (
+    fallbackError: string,
+    run: () => Promise<{ error: unknown } | void>,
+    info?: string
+  ): Promise<ActionResult> => {
+    try {
+      const res = await run();
+      if (res && res.error) {
+        return { ok: false, error: describeError(res.error, fallbackError) };
+      }
+      await refresh();
+      return { ok: true, info };
+    } catch (err) {
+      return { ok: false, error: describeError(err, fallbackError) };
+    }
+  };
+
+  // ===========================================================================
+  // Authentication (Supabase Auth)
+  // ===========================================================================
+
+  const signIn = async (
     identifier: string,
     password: string,
     preferredRoleContext?: AccountRolePreference
-  ): ActionResult => {
-    const cleanId = identifier.trim().toLowerCase();
-    if (!cleanId || !password) {
+  ): Promise<ActionResult> => {
+    const email = identifier.trim().toLowerCase();
+    if (!email || !password) {
+      return { ok: false, error: "Please enter your email and password." };
+    }
+    if (!EMAIL_REGEX.test(email)) {
       return {
         ok: false,
-        error: "Please enter your email or phone and password.",
+        error: "Please enter a valid email address. Phone sign-in is not available yet.",
+      };
+    }
+    if (!isSupabaseConfigured) {
+      return {
+        ok: false,
+        error: "The app is not connected to Supabase. Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY.",
       };
     }
 
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    const phoneDigits = cleanId.replace(/\s+/g, "");
-    const phoneRegex = /^\+?\d{9,12}$/;
-    if (!emailRegex.test(cleanId) && !phoneRegex.test(phoneDigits)) {
-      return {
-        ok: false,
-        error: "Please enter a valid email address or phone number.",
-      };
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error || !data.user) {
+      return { ok: false, error: describeError(error, "Sign in failed.") };
     }
 
-    const matchedUser = users.find(
-      (u) =>
-        u.email.toLowerCase() === cleanId ||
-        (u.phone && u.phone.replace(/\s+/g, "") === phoneDigits)
-    );
-
-    if (!matchedUser || matchedUser.password !== password) {
-      return {
-        ok: false,
-        error:
-          "Invalid credentials. Please check your email/phone and password.",
-      };
+    const user = { id: data.user.id, email: data.user.email };
+    setSessionUser(user);
+    try {
+      const ws = await loadFor(user);
+      const userProjects = ws.projects.filter(
+        (p) =>
+          p.ownerId === user.id ||
+          ws.memberships.some(
+            (m) => m.projectId === p.id && m.status === "active" && m.userId === user.id
+          )
+      );
+      let initialProject = userProjects[0] ?? null;
+      if (preferredRoleContext === "crew_leader") {
+        initialProject = userProjects.find((p) => p.ownerId !== user.id) ?? initialProject;
+      } else if (preferredRoleContext === "owner") {
+        initialProject = userProjects.find((p) => p.ownerId === user.id) ?? initialProject;
+      }
+      setCurrentProjectId(initialProject?.id ?? null);
+    } catch (err) {
+      return { ok: false, error: describeError(err, "Signed in, but loading your projects failed.") };
     }
-
-    if (!matchedUser.emailVerified) {
-      return {
-        ok: false,
-        error: "Please verify your email address before signing in.",
-      };
-    }
-
-    setCurrentUserId(matchedUser.id);
-    const userProjects = projects.filter(
-      (p) =>
-        p.ownerId === matchedUser.id ||
-        memberships.some(
-          (m) =>
-            m.projectId === p.id &&
-            m.status === "active" &&
-            (m.userId === matchedUser.id ||
-              m.invitedEmail.toLowerCase() === matchedUser.email.toLowerCase())
-        )
-    );
-
-    let initialProject = userProjects[0] ?? null;
-    if (preferredRoleContext === "crew_leader") {
-      const crewProj = userProjects.find((p) => p.ownerId !== matchedUser.id);
-      if (crewProj) initialProject = crewProj;
-    } else if (preferredRoleContext === "owner") {
-      const ownedProj = userProjects.find((p) => p.ownerId === matchedUser.id);
-      if (ownedProj) initialProject = ownedProj;
-    }
-
-    setCurrentProjectId(initialProject?.id ?? null);
     return { ok: true };
   };
 
-  const signUp = (params: {
+  const signUp = async (params: {
     fullName: string;
     email: string;
     password: string;
     role: AccountRolePreference;
-  }): ActionResult & { pendingVerificationEmail?: string } => {
+  }): Promise<ActionResult & { pendingVerificationEmail?: string }> => {
     const name = params.fullName.trim();
     const email = params.email.trim().toLowerCase();
-    const password = params.password;
 
     if (name.length < 2) {
-      return {
-        ok: false,
-        error: "Please enter your full name (at least 2 characters).",
-      };
+      return { ok: false, error: "Please enter your full name (at least 2 characters)." };
     }
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
+    if (!EMAIL_REGEX.test(email)) {
       return { ok: false, error: "Please enter a valid email address." };
     }
-    if (password.length < 8) {
-      return {
-        ok: false,
-        error: "Password must be at least 8 characters long.",
-      };
+    if (params.password.length < 8) {
+      return { ok: false, error: "Password must be at least 8 characters long." };
     }
-    if (users.some((u) => u.email.toLowerCase() === email)) {
+
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password: params.password,
+      options: {
+        // handle_new_user() creates the profile from this full_name.
+        data: { full_name: name, default_role: params.role },
+        emailRedirectTo: authRedirectUrl(),
+      },
+    });
+    if (error) {
+      return { ok: false, error: describeError(error, "Sign up failed.") };
+    }
+    // Supabase returns a user with no identities when the e-mail already exists.
+    if (data.user && data.user.identities && data.user.identities.length === 0) {
       return { ok: false, error: "This email address is already registered." };
     }
-
-    const newUser: UserProfile = {
-      id: `user-${Date.now()}`,
-      email,
-      fullName: name,
-      password,
-      emailVerified: false,
-      defaultRole: params.role,
-    };
-
-    setUsers((prev) => [...prev, newUser]);
+    if (data.session) {
+      // E-mail confirmation is turned off in this Supabase project.
+      await supabase.auth.signOut();
+      return { ok: true, info: "Account created. You can sign in now." };
+    }
     return {
       ok: true,
       pendingVerificationEmail: email,
-      info: `Verification link sent to ${email}.`,
+      info: `Verification link sent to ${email}. Open it, then sign in.`,
     };
   };
 
-  const verifyEmail = (email: string): ActionResult => {
-    const cleanEmail = email.trim().toLowerCase();
-    const exists = users.some((u) => u.email.toLowerCase() === cleanEmail);
-    if (!exists) {
-      return { ok: false, error: "Account not found." };
+  // Sends the verification e-mail again. The account is verified when the
+  // user opens the link in that e-mail.
+  const verifyEmail = async (email: string): Promise<ActionResult> => {
+    const { error } = await supabase.auth.resend({
+      type: "signup",
+      email: email.trim().toLowerCase(),
+      options: { emailRedirectTo: authRedirectUrl() },
+    });
+    if (error) {
+      return { ok: false, error: describeError(error, "Could not resend the verification email.") };
     }
-    setUsers((prev) =>
-      prev.map((u) =>
-        u.email.toLowerCase() === cleanEmail ? { ...u, emailVerified: true } : u
-      )
-    );
     return {
       ok: true,
-      info: "Email verified successfully. You can sign in now.",
+      info: "Verification email sent again. Open the link in it, then sign in.",
     };
   };
 
-  const resetPassword = (email: string, newPassword: string): ActionResult => {
+  // Sends a password reset link. The new password is chosen on the page the
+  // link opens, so newPassword is not used here.
+  const resetPassword = async (email: string, _newPassword: string): Promise<ActionResult> => {
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail) {
       return { ok: false, error: "Please enter your registered email address." };
     }
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(cleanEmail)) {
+    if (!EMAIL_REGEX.test(cleanEmail)) {
       return { ok: false, error: "Please enter a valid email address." };
     }
-    const user = users.find((u) => u.email.toLowerCase() === cleanEmail);
-    if (!user) {
-      return { ok: false, error: "No account found with that email address." };
+    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+      redirectTo: authRedirectUrl(),
+    });
+    if (error) {
+      return { ok: false, error: describeError(error, "Password reset failed.") };
     }
-    if (newPassword.length < 8) {
-      return { ok: false, error: "New password must be at least 8 characters." };
-    }
-    setUsers((prev) =>
-      prev.map((u) =>
-        u.id === user.id
-          ? { ...u, password: newPassword, emailVerified: true }
-          : u
-      )
-    );
     return {
       ok: true,
-      info: "Password updated successfully. Please sign in with your new password.",
+      info: `If ${cleanEmail} is registered, a password reset link has been sent.`,
     };
   };
 
-  const signOut = () => {
-    setCurrentUserId(null);
-    setCurrentProjectId(null);
+  const signOut = async () => {
+    await supabase.auth.signOut();
+    setSessionUser(null);
+    clearWorkspace();
   };
+
+  // ===========================================================================
+  // Projects
+  // ===========================================================================
 
   const selectProject = (projectId: string): ActionResult => {
     const allowed = accessibleProjects.some((p) => p.id === projectId);
     if (!allowed) {
-      return {
-        ok: false,
-        error: "You do not have access to this project.",
-      };
+      return { ok: false, error: "You do not have access to this project." };
     }
     setCurrentProjectId(projectId);
     return { ok: true };
   };
 
-  const createProject = (input: CreateProjectInput): ActionResult => {
+  const createProject = async (input: CreateProjectInput): Promise<ActionResult> => {
     if (!currentUser) {
       return { ok: false, error: "Please sign in to create a project." };
     }
@@ -459,7 +494,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const activeOwnedCount = projects.filter(
       (p) => p.ownerId === currentUser.id && p.status === "active"
     ).length;
-
     if (activeOwnedCount >= MAX_ACTIVE_PROJECTS) {
       return {
         ok: false,
@@ -469,158 +503,114 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     const trimmedName = input.name.trim();
     if (trimmedName.length < 1 || trimmedName.length > 120) {
-      return {
-        ok: false,
-        error: "Project name must be between 1 and 120 characters.",
-      };
+      return { ok: false, error: "Project name must be between 1 and 120 characters." };
     }
-
     if (
       input.floorCount !== undefined &&
-      (!Number.isInteger(input.floorCount) ||
-        input.floorCount < 1 ||
-        input.floorCount > 20)
+      (!Number.isInteger(input.floorCount) || input.floorCount < 1 || input.floorCount > 20)
     ) {
-      return {
-        ok: false,
-        error: "Number of floors must be an integer between 1 and 20.",
-      };
+      return { ok: false, error: "Number of floors must be an integer between 1 and 20." };
     }
-
     if (
       input.floorAreaM2 !== undefined &&
       (Number.isNaN(input.floorAreaM2) ||
         input.floorAreaM2 <= 0 ||
         input.floorAreaM2 > 999999.99)
     ) {
-      return {
-        ok: false,
-        error: "Floor area must be greater than 0 and up to 999,999.99 m².",
-      };
+      return { ok: false, error: "Floor area must be greater than 0 and up to 999,999.99 m²." };
     }
-
-    const cleanStartDate = (input.startDate || "2026-12-15").trim();
+    const cleanStartDate = (input.startDate || getTodayHoChiMinhIso()).trim();
     if (!isValidIsoDate(cleanStartDate)) {
-      return {
-        ok: false,
-        error: "Start date must be a valid date in YYYY-MM-DD format.",
-      };
+      return { ok: false, error: "Start date must be a valid date in YYYY-MM-DD format." };
+    }
+    if (!Number.isInteger(input.totalPlannedBudget) || input.totalPlannedBudget <= 0) {
+      return { ok: false, error: "Planned budget must be a valid positive VND amount." };
     }
 
-    if (
-      !Number.isInteger(input.totalPlannedBudget) ||
-      input.totalPlannedBudget <= 0
-    ) {
-      return {
-        ok: false,
-        error: "Planned budget must be a valid positive VND amount.",
-      };
+    try {
+      const { data, error } = await supabase
+        .from("projects")
+        .insert({
+          owner_id: currentUser.id,
+          name: trimmedName,
+          construction_type: input.projectType,
+          floor_count: input.floorCount ?? null,
+          floor_area_m2: input.floorAreaM2 ?? null,
+          target_start_date: cleanStartDate,
+        })
+        .select("id")
+        .single();
+      if (error || !data) {
+        return { ok: false, error: describeError(error, "Could not create the project.") };
+      }
+      // The 4 default budget categories are created by the projects_seed_categories trigger.
+      const budget = await supabase
+        .from("project_budgets")
+        .insert({ project_id: data.id, total_planned_amount: input.totalPlannedBudget });
+      if (budget.error) {
+        return {
+          ok: false,
+          error: describeError(budget.error, "The project was created, but saving its budget failed."),
+        };
+      }
+      await refresh();
+      setCurrentProjectId(data.id);
+      return { ok: true, info: `Project "${trimmedName}" created.` };
+    } catch (err) {
+      return { ok: false, error: describeError(err, "Could not create the project.") };
     }
-
-    const newId = `P-${Date.now()}`;
-    const newProject: Project = {
-      id: newId,
-      ownerId: currentUser.id,
-      name: trimmedName,
-      projectType: input.projectType,
-      floorCount: input.floorCount,
-      floorAreaM2: input.floorAreaM2,
-      startDate: cleanStartDate,
-      status: "active",
-      totalPlannedBudget: input.totalPlannedBudget,
-      categories: createDefaultCategories(newId),
-      stages: [],
-    };
-
-    setProjects((prev) => [...prev, newProject]);
-    setCurrentProjectId(newId);
-    return { ok: true, info: `Project "${trimmedName}" created.` };
   };
 
-  const markProjectCompleted = (projectId: string): ActionResult => {
+  const markProjectCompleted = async (projectId: string): Promise<ActionResult> => {
     if (!currentUser) return { ok: false, error: "Not signed in." };
     const target = projects.find((p) => p.id === projectId);
     if (!target || target.ownerId !== currentUser.id) {
-      return {
-        ok: false,
-        error: "Only the project owner can complete this project.",
-      };
+      return { ok: false, error: "Only the project owner can complete this project." };
     }
-    setProjects((prev) =>
-      prev.map((p) => (p.id === projectId ? { ...p, status: "completed" } : p))
+    return write(
+      "Could not complete the project.",
+      async () => supabase.from("projects").update({ status: "completed" }).eq("id", projectId),
+      `Project "${target.name}" marked as completed.`
     );
-    return {
-      ok: true,
-      info: `Project "${target.name}" marked as completed.`,
-    };
   };
 
-  const deleteProject = (projectId: string): ActionResult => {
+  const deleteProject = async (projectId: string): Promise<ActionResult> => {
     if (!currentUser) return { ok: false, error: "Not signed in." };
     const target = projects.find((p) => p.id === projectId);
     if (!target || target.ownerId !== currentUser.id) {
-      return {
-        ok: false,
-        error: "Only the project owner can delete this project.",
-      };
+      return { ok: false, error: "Only the project owner can delete this project." };
     }
-
-    const remainingProjects = projects.filter((p) => p.id !== projectId);
-    const remainingMemberships = memberships.filter(
-      (m) => m.projectId !== projectId
+    const res = await write(
+      "Could not delete the project.",
+      async () => supabase.from("projects").delete().eq("id", projectId),
+      `Project "${target.name}" deleted.`
     );
-
-    setProjects(remainingProjects);
-    setMemberships(remainingMemberships);
-    setChatMessagesByProject((prev) => {
-      const next = { ...prev };
-      delete next[projectId];
-      return next;
-    });
-
-    if (currentProject?.id === projectId) {
-      const nextAccessible = remainingProjects.filter(
-        (proj) =>
-          proj.ownerId === currentUser.id ||
-          remainingMemberships.some(
-            (m) =>
-              m.projectId === proj.id &&
-              m.status === "active" &&
-              (m.userId === currentUser.id ||
-                m.invitedEmail.toLowerCase() ===
-                  currentUser.email.toLowerCase())
-          )
-      );
-      setCurrentProjectId(nextAccessible[0]?.id ?? null);
+    if (res.ok) {
+      setChatMessagesByProject((prev) => {
+        const next = { ...prev };
+        delete next[projectId];
+        return next;
+      });
+      if (currentProjectId === projectId) setCurrentProjectId(null);
     }
-
-    return {
-      ok: true,
-      info: `Project "${target.name}" deleted.`,
-    };
+    return res;
   };
 
-  const inviteCrewLeader = (input: InviteCrewInput): ActionResult => {
+  // ===========================================================================
+  // Crew leaders and permissions
+  // ===========================================================================
+
+  const inviteCrewLeader = async (input: InviteCrewInput): Promise<ActionResult> => {
     if (!currentUser || !currentProject || !access.isOwner) {
-      return {
-        ok: false,
-        error: "Only the project owner can invite crew leaders.",
-      };
+      return { ok: false, error: "Only the project owner can invite crew leaders." };
     }
-
     const email = input.invitedEmail.trim().toLowerCase();
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
+    if (!EMAIL_REGEX.test(email)) {
       return { ok: false, error: "Please enter a valid email address." };
     }
-
     if (email === currentUser.email.toLowerCase()) {
-      return {
-        ok: false,
-        error: "You cannot invite yourself as a crew leader.",
-      };
+      return { ok: false, error: "You cannot invite yourself as a crew leader." };
     }
-
     if (
       input.canUpdateAssignedStages &&
       currentProject.stages.length > 0 &&
@@ -628,165 +618,117 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ) {
       return {
         ok: false,
-        error:
-          "Please select at least one stage to assign, or turn off 'Update Assigned Stages'.",
+        error: "Please select at least one stage to assign, or turn off 'Update Assigned Stages'.",
       };
     }
 
-    const existingActiveOrInvited = memberships.find(
-      (m) =>
-        m.projectId === currentProject.id &&
-        m.invitedEmail.toLowerCase() === email &&
-        (m.status === "invited" || m.status === "active")
+    // Creating or looking up another user's account needs the service role key,
+    // so invitations go through the invite-crew Edge Function.
+    return write(
+      "Could not send the invitation. The invite-crew service may not be deployed yet.",
+      async () =>
+        supabase.functions.invoke("invite-crew", {
+          body: {
+            project_id: currentProject.id,
+            email,
+            full_name: input.invitedName.trim() || undefined,
+            can_record_attendance: input.canRecordAttendance,
+            can_update_assigned_stages: input.canUpdateAssignedStages,
+            stage_ids: input.canUpdateAssignedStages ? input.assignedStageIds : [],
+            redirect_to: authRedirectUrl(),
+          },
+        }),
+      `Invitation sent to ${email} (Pending Acceptance).`
     );
-    if (existingActiveOrInvited) {
-      return {
-        ok: false,
-        error:
-          "This crew leader already has a pending invitation or is active on this project.",
-      };
-    }
-
-    const existingUser = users.find((u) => u.email.toLowerCase() === email);
-    const newMembership: ProjectMember = {
-      id: `mem-${Date.now()}`,
-      projectId: currentProject.id,
-      userId: existingUser?.id,
-      invitedEmail: email,
-      invitedName: input.invitedName.trim() || existingUser?.fullName || email,
-      status: "invited",
-      canRecordAttendance: input.canRecordAttendance,
-      canUpdateAssignedStages: input.canUpdateAssignedStages,
-      assignedStageIds: input.canUpdateAssignedStages
-        ? input.assignedStageIds
-        : [],
-      invitedAt: new Date().toISOString().slice(0, 10),
-    };
-
-    setMemberships((prev) => [
-      ...prev.filter(
-        (m) =>
-          !(
-            m.projectId === currentProject.id &&
-            m.invitedEmail.toLowerCase() === email &&
-            m.status === "declined"
-          )
-      ),
-      newMembership,
-    ]);
-    return {
-      ok: true,
-      info: `Invitation sent to ${email} (Pending Acceptance).`,
-    };
   };
 
-  const acceptInvitation = (membershipId: string): ActionResult => {
+  const acceptInvitation = async (membershipId: string): Promise<ActionResult> => {
     const invite = memberships.find((m) => m.id === membershipId);
     if (!invite) return { ok: false, error: "Invitation not found." };
-
-    let linkedUser = users.find(
-      (u) => u.email.toLowerCase() === invite.invitedEmail.toLowerCase()
+    const res = await write("Could not accept the invitation.", async () =>
+      supabase.rpc("accept_invitation", { p_project_id: invite.projectId })
     );
-    if (!linkedUser) {
-      linkedUser = {
-        id: `user-${Date.now()}`,
-        email: invite.invitedEmail.toLowerCase(),
-        fullName: invite.invitedName,
-        password: "Password@123",
-        emailVerified: true,
-        defaultRole: "crew_leader",
-      };
-      setUsers((prev) => [...prev, linkedUser!]);
-    }
-
-    setMemberships((prev) =>
-      prev.map((m) =>
-        m.id === membershipId
-          ? { ...m, status: "active", userId: linkedUser!.id }
-          : m
-      )
-    );
-
-    if (
-      currentUser?.email.toLowerCase() === invite.invitedEmail.toLowerCase()
-    ) {
-      setCurrentProjectId(invite.projectId);
-    }
-
-    return { ok: true };
+    if (res.ok) setCurrentProjectId(invite.projectId);
+    return res;
   };
 
-  const declineInvitation = (membershipId: string): ActionResult => {
+  // The schema has no "declined" status and crew leaders cannot delete their own
+  // membership row, so a declined invitation is only hidden on this device.
+  const declineInvitation = async (membershipId: string): Promise<ActionResult> => {
     const invite = memberships.find((m) => m.id === membershipId);
     if (!invite) return { ok: false, error: "Invitation not found." };
-
-    setMemberships((prev) =>
-      prev.map((m) =>
-        m.id === membershipId ? { ...m, status: "declined" } : m
-      )
-    );
-    return { ok: true };
+    setDismissedInvitationIds((prev) => [...prev, membershipId]);
+    return { ok: true, info: "Invitation hidden. Ask the owner to remove it." };
   };
 
-  const updateMemberPermissions = (
+  const updateMemberPermissions = async (
     membershipId: string,
     patch: {
       canRecordAttendance: boolean;
       canUpdateAssignedStages: boolean;
       assignedStageIds: string[];
     }
-  ): ActionResult => {
+  ): Promise<ActionResult> => {
     if (!access.isOwner) {
       return { ok: false, error: "Only the owner can modify permissions." };
     }
-    setMemberships((prev) =>
-      prev.map((m) =>
-        m.id === membershipId
-          ? {
-              ...m,
-              canRecordAttendance: patch.canRecordAttendance,
-              canUpdateAssignedStages: patch.canUpdateAssignedStages,
-              assignedStageIds: patch.canUpdateAssignedStages
-                ? patch.assignedStageIds
-                : [],
-            }
-          : m
-      )
-    );
-    return { ok: true };
+    const member = memberships.find((m) => m.id === membershipId);
+    if (!member) return { ok: false, error: "Member not found." };
+
+    return write("Could not update the permissions.", async () => {
+      const upd = await supabase
+        .from("project_members")
+        .update({
+          can_record_attendance: patch.canRecordAttendance,
+          can_update_assigned_stages: patch.canUpdateAssignedStages,
+        })
+        .eq("id", membershipId);
+      if (upd.error) return upd;
+
+      const del = await supabase.from("stage_assignments").delete().eq("member_id", membershipId);
+      if (del.error) return del;
+
+      const stageIds = patch.canUpdateAssignedStages ? patch.assignedStageIds : [];
+      if (stageIds.length === 0) return;
+      return supabase.from("stage_assignments").insert(
+        stageIds.map((stageId) => ({
+          project_id: member.projectId,
+          stage_id: stageId,
+          member_id: membershipId,
+        }))
+      );
+    });
   };
 
-  const revokeMember = (membershipId: string): ActionResult => {
+  const revokeMember = async (membershipId: string): Promise<ActionResult> => {
     if (!access.isOwner) {
       return { ok: false, error: "Only the owner can revoke access." };
     }
-    setMemberships((prev) => prev.filter((m) => m.id !== membershipId));
-    return { ok: true };
+    return write("Could not revoke access.", async () =>
+      supabase.from("project_members").update({ status: "revoked" }).eq("id", membershipId)
+    );
   };
 
   // ===========================================================================
   // F02: Construction Stage Planning & Progress
   // ===========================================================================
 
-  const confirmStageDraft = (
+  // Saves stages in one order: renumbers the given ids 1..n.
+  const reorder = (projectId: string, orderedIds: string[]) =>
+    supabase.rpc("reorder_stages", { p_project_id: projectId, p_stage_ids: orderedIds });
+
+  const confirmStageDraft = async (
     drafts: StageDraft[],
     mode: "replace" | "append" = "append"
-  ): ActionResult => {
+  ): Promise<ActionResult> => {
     if (!currentUser || !currentProject || !access.canManageStagesAndMembers) {
-      return {
-        ok: false,
-        error: "Only the Household Owner can confirm an AI stage plan.",
-      };
+      return { ok: false, error: "Only the Household Owner can confirm an AI stage plan." };
     }
-
     if (drafts.length === 0) {
       return { ok: false, error: "The stage draft cannot be empty." };
     }
 
-    const validatedRows: StageSummary[] = [];
-    const baseOrder = mode === "replace" ? 0 : currentProject.stages.length;
-    const stamp = Date.now();
-
+    const rows: { name: string; planned_start_date?: string; planned_end_date?: string }[] = [];
     for (let i = 0; i < drafts.length; i++) {
       const d = drafts[i];
       const check = validateStageFields({
@@ -795,251 +737,151 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         plannedEndDate: d.plannedEndDate,
       });
       if (!check.ok) {
-        return {
-          ok: false,
-          error: `Draft stage #${i + 1}: ${check.error}`,
-        };
+        return { ok: false, error: `Draft stage #${i + 1}: ${check.error}` };
       }
-
-      validatedRows.push({
-        id: `S-${stamp}-${i + 1}`,
+      rows.push({
         name: check.data.name,
-        sequenceOrder: baseOrder + i + 1,
-        status: "not_started",
-        plannedStartDate: check.data.plannedStartDate,
-        plannedEndDate: check.data.plannedEndDate,
+        planned_start_date: check.data.plannedStartDate,
+        planned_end_date: check.data.plannedEndDate,
       });
     }
 
-    const nextStages =
-      mode === "replace"
-        ? validatedRows
-        : [...currentProject.stages, ...validatedRows].map((st, idx) => ({
-            ...st,
-            sequenceOrder: idx + 1,
-          }));
-
-    setProjects((prev) =>
-      prev.map((p) =>
-        p.id === currentProject.id ? { ...p, stages: nextStages } : p
-      )
+    const projectId = currentProject.id;
+    return write(
+      "Could not save the stage plan.",
+      async () => {
+        if (mode === "replace") {
+          // Deleting stages also deletes their crew assignments (ON DELETE CASCADE).
+          const del = await supabase.from("stages").delete().eq("project_id", projectId);
+          if (del.error) return del;
+        }
+        return supabase.rpc("confirm_stage_plan", { p_project_id: projectId, p_stages: rows });
+      },
+      `Confirmed and saved ${rows.length} construction stages as Not Started.`
     );
-
-    if (mode === "replace") {
-      setMemberships((prev) =>
-        prev.map((m) =>
-          m.projectId === currentProject.id
-            ? { ...m, assignedStageIds: [] }
-            : m
-        )
-      );
-    }
-
-    return {
-      ok: true,
-      info: `Confirmed and saved ${validatedRows.length} construction stages as Not Started.`,
-    };
   };
 
-  const addStage = (input: StageEditInput): ActionResult => {
+  const addStage = async (input: StageEditInput): Promise<ActionResult> => {
     if (!currentUser || !currentProject || !access.canManageStagesAndMembers) {
-      return {
-        ok: false,
-        error: "Only the Household Owner can add stages.",
-      };
+      return { ok: false, error: "Only the Household Owner can add stages." };
     }
-
     const check = validateStageFields(input);
-    if (!check.ok) {
-      return { ok: false, error: check.error };
-    }
+    if (!check.ok) return { ok: false, error: check.error };
 
-    const newStage: StageSummary = {
-      id: `S-${Date.now()}`,
-      name: check.data.name,
-      sequenceOrder: currentProject.stages.length + 1,
-      status: "not_started",
-      plannedStartDate: check.data.plannedStartDate,
-      plannedEndDate: check.data.plannedEndDate,
-    };
-
-    setProjects((prev) =>
-      prev.map((p) =>
-        p.id === currentProject.id
-          ? { ...p, stages: [...p.stages, newStage] }
-          : p
-      )
+    const nextOrder =
+      currentProject.stages.reduce((max, s) => Math.max(max, s.sequenceOrder), 0) + 1;
+    return write(
+      "Could not add the stage.",
+      async () =>
+        supabase.from("stages").insert({
+          project_id: currentProject.id,
+          name: check.data.name,
+          sequence_order: nextOrder,
+          planned_start_date: check.data.plannedStartDate ?? null,
+          planned_end_date: check.data.plannedEndDate ?? null,
+        }),
+      `Added stage "${check.data.name}".`
     );
-
-    return { ok: true, info: `Added stage "${newStage.name}".` };
   };
 
-  const updateStage = (stageId: string, input: StageEditInput): ActionResult => {
+  const updateStage = async (stageId: string, input: StageEditInput): Promise<ActionResult> => {
     if (!currentUser || !currentProject || !access.canManageStagesAndMembers) {
-      return {
-        ok: false,
-        error: "Only the Household Owner can rename or edit stage definitions.",
-      };
+      return { ok: false, error: "Only the Household Owner can rename or edit stage definitions." };
     }
-
-    const existing = currentProject.stages.find((s) => s.id === stageId);
-    if (!existing) {
+    if (!currentProject.stages.some((s) => s.id === stageId)) {
       return { ok: false, error: "Stage not found." };
     }
-
     const check = validateStageFields(input);
-    if (!check.ok) {
-      return { ok: false, error: check.error };
-    }
+    if (!check.ok) return { ok: false, error: check.error };
 
-    setProjects((prev) =>
-      prev.map((p) =>
-        p.id === currentProject.id
-          ? {
-              ...p,
-              stages: p.stages.map((s) =>
-                s.id === stageId
-                  ? {
-                      ...s,
-                      name: check.data.name,
-                      plannedStartDate: check.data.plannedStartDate,
-                      plannedEndDate: check.data.plannedEndDate,
-                      actualStartDate: check.data.actualStartDate,
-                      actualEndDate: check.data.actualEndDate,
-                    }
-                  : s
-              ),
-            }
-          : p
-      )
+    return write(
+      "Could not update the stage.",
+      async () =>
+        supabase
+          .from("stages")
+          .update({
+            name: check.data.name,
+            planned_start_date: check.data.plannedStartDate ?? null,
+            planned_end_date: check.data.plannedEndDate ?? null,
+            actual_start_date: check.data.actualStartDate ?? null,
+            actual_end_date: check.data.actualEndDate ?? null,
+          })
+          .eq("id", stageId),
+      `Updated stage "${check.data.name}".`
     );
-
-    return { ok: true, info: `Updated stage "${check.data.name}".` };
   };
 
-  const deleteStage = (stageId: string): ActionResult => {
+  const deleteStage = async (stageId: string): Promise<ActionResult> => {
     if (!currentUser || !currentProject || !access.canManageStagesAndMembers) {
-      return {
-        ok: false,
-        error: "Only the Household Owner can delete stages.",
-      };
+      return { ok: false, error: "Only the Household Owner can delete stages." };
     }
-
-    const exists = currentProject.stages.some((s) => s.id === stageId);
-    if (!exists) {
+    if (!currentProject.stages.some((s) => s.id === stageId)) {
       return { ok: false, error: "Stage not found." };
     }
-
-    const remaining = [...currentProject.stages]
+    const remainingIds = [...currentProject.stages]
       .filter((s) => s.id !== stageId)
       .sort((a, b) => a.sequenceOrder - b.sequenceOrder)
-      .map((s, idx) => ({ ...s, sequenceOrder: idx + 1 }));
+      .map((s) => s.id);
+    const projectId = currentProject.id;
 
-    setProjects((prev) =>
-      prev.map((p) =>
-        p.id === currentProject.id ? { ...p, stages: remaining } : p
-      )
+    return write(
+      "Could not delete the stage.",
+      async () => {
+        const del = await supabase.from("stages").delete().eq("id", stageId);
+        if (del.error || remainingIds.length === 0) return del;
+        return reorder(projectId, remainingIds);
+      },
+      "Stage deleted."
     );
-
-    setMemberships((prev) =>
-      prev.map((m) =>
-        m.projectId === currentProject.id
-          ? {
-              ...m,
-              assignedStageIds: m.assignedStageIds.filter(
-                (id) => id !== stageId
-              ),
-            }
-          : m
-      )
-    );
-
-    return { ok: true, info: "Stage deleted." };
   };
 
-  const moveStage = (
-    stageId: string,
-    direction: "up" | "down"
-  ): ActionResult => {
+  const moveStage = async (stageId: string, direction: "up" | "down"): Promise<ActionResult> => {
     if (!currentUser || !currentProject || !access.canManageStagesAndMembers) {
-      return {
-        ok: false,
-        error: "Only the Household Owner can reorder stages.",
-      };
+      return { ok: false, error: "Only the Household Owner can reorder stages." };
     }
-
-    const sorted = [...currentProject.stages].sort(
-      (a, b) => a.sequenceOrder - b.sequenceOrder
-    );
+    const sorted = [...currentProject.stages].sort((a, b) => a.sequenceOrder - b.sequenceOrder);
     const index = sorted.findIndex((s) => s.id === stageId);
-    if (index === -1) {
-      return { ok: false, error: "Stage not found." };
-    }
+    if (index === -1) return { ok: false, error: "Stage not found." };
 
     const targetIndex = direction === "up" ? index - 1 : index + 1;
-    if (targetIndex < 0 || targetIndex >= sorted.length) {
-      return { ok: true };
-    }
+    if (targetIndex < 0 || targetIndex >= sorted.length) return { ok: true };
 
     const reordered = [...sorted];
     const [moved] = reordered.splice(index, 1);
     reordered.splice(targetIndex, 0, moved);
 
-    const normalized = reordered.map((s, idx) => ({
-      ...s,
-      sequenceOrder: idx + 1,
-    }));
-
-    setProjects((prev) =>
-      prev.map((p) =>
-        p.id === currentProject.id ? { ...p, stages: normalized } : p
-      )
+    const projectId = currentProject.id;
+    return write("Could not reorder the stages.", async () =>
+      reorder(projectId, reordered.map((s) => s.id))
     );
-
-    return { ok: true };
   };
 
-  const updateStageProgress = (
+  const updateStageProgress = async (
     stageId: string,
     patch: StageProgressPatch
-  ): ActionResult => {
+  ): Promise<ActionResult> => {
     if (!currentUser || !currentProject) {
       return { ok: false, error: "Please sign in first." };
     }
-
     if (!access.isOwner) {
       if (
         !access.canUpdateAssignedStages ||
         !activeCrewMembership ||
         !activeCrewMembership.assignedStageIds.includes(stageId)
       ) {
-        return {
-          ok: false,
-          error: "You do not have permission to update this stage.",
-        };
+        return { ok: false, error: "You do not have permission to update this stage." };
       }
     }
 
     const stage = currentProject.stages.find((s) => s.id === stageId);
-    if (!stage) {
-      return { ok: false, error: "Stage not found." };
-    }
+    if (!stage) return { ok: false, error: "Stage not found." };
 
-    const transitionCheck = canTransitionStageStatus(
-      stage.status,
-      patch.status,
-      access.isOwner
-    );
-    if (!transitionCheck.ok) {
-      return { ok: false, error: transitionCheck.error };
-    }
+    const transitionCheck = canTransitionStageStatus(stage.status, patch.status, access.isOwner);
+    if (!transitionCheck.ok) return { ok: false, error: transitionCheck.error };
 
     const note = patch.progressNote?.trim();
     if (note && note.length > STAGE_NOTE_MAX) {
-      return {
-        ok: false,
-        error: `Progress note must be at most ${STAGE_NOTE_MAX} characters.`,
-      };
+      return { ok: false, error: `Progress note must be at most ${STAGE_NOTE_MAX} characters.` };
     }
 
     const today = getTodayHoChiMinhIso();
@@ -1054,14 +896,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (!parsed) {
           return {
             ok: false,
-            error:
-              "Actual start date must be a valid date (YYYY-MM-DD or DD/MM/YYYY).",
+            error: "Actual start date must be a valid date (YYYY-MM-DD or DD/MM/YYYY).",
           };
         }
         nextActualStart = parsed;
       }
     }
-
     if (patch.actualEndDate !== undefined) {
       if (patch.actualEndDate.trim() === "") {
         nextActualEnd = undefined;
@@ -1070,8 +910,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (!parsed) {
           return {
             ok: false,
-            error:
-              "Actual end date must be a valid date (YYYY-MM-DD or DD/MM/YYYY).",
+            error: "Actual end date must be a valid date (YYYY-MM-DD or DD/MM/YYYY).",
           };
         }
         nextActualEnd = parsed;
@@ -1081,10 +920,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (stage.status === "not_started" && patch.status === "in_progress") {
       nextActualStart = nextActualStart ?? today;
       nextActualEnd = undefined;
-    } else if (
-      stage.status === "in_progress" &&
-      patch.status === "not_started"
-    ) {
+    } else if (stage.status === "in_progress" && patch.status === "not_started") {
       nextActualStart = undefined;
       nextActualEnd = undefined;
     } else if (stage.status === "in_progress" && patch.status === "completed") {
@@ -1094,52 +930,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       nextActualEnd = undefined;
     }
 
-    if (
-      nextActualStart &&
-      nextActualEnd &&
-      nextActualEnd < nextActualStart
-    ) {
-      return {
-        ok: false,
-        error: "Actual end date cannot be earlier than actual start date.",
-      };
+    if (nextActualStart && nextActualEnd && nextActualEnd < nextActualStart) {
+      return { ok: false, error: "Actual end date cannot be earlier than actual start date." };
     }
 
-    setProjects((prev) =>
-      prev.map((p) =>
-        p.id === currentProject.id
-          ? {
-              ...p,
-              stages: p.stages.map((s) =>
-                s.id === stageId
-                  ? {
-                      ...s,
-                      status: patch.status,
-                      actualStartDate: nextActualStart,
-                      actualEndDate: nextActualEnd,
-                      progressNote:
-                        patch.progressNote !== undefined
-                          ? note || undefined
-                          : s.progressNote,
-                    }
-                  : s
-              ),
-            }
-          : p
-      )
-    );
+    const nextNote =
+      patch.progressNote !== undefined ? note || null : stage.progressNote ?? null;
 
-    return { ok: true, info: `Updated progress for "${stage.name}".` };
+    return write(
+      "Could not update the stage progress.",
+      async () =>
+        supabase.rpc("update_stage_progress", {
+          p_stage_id: stageId,
+          p_status: patch.status,
+          p_actual_start: nextActualStart ?? null,
+          p_actual_end: nextActualEnd ?? null,
+          p_note: nextNote,
+        }),
+      `Updated progress for "${stage.name}".`
+    );
   };
 
   // ===========================================================================
-  // F04: AI Assistant Chat State (scoped per project)
+  // F04: AI Assistant Chat State (scoped per project, in memory)
   // ===========================================================================
 
-  const appendProjectChatMessages = (
-    projectId: string,
-    newMessages: AiChatMessage[]
-  ) => {
+  const appendProjectChatMessages = (projectId: string, newMessages: AiChatMessage[]) => {
     if (!currentUser || !access.canReadWriteFinancialsAndAI) return;
     setChatMessagesByProject((prev) => ({
       ...prev,
@@ -1149,11 +965,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const clearProjectChat = (projectId: string) => {
     if (!currentUser || !access.canReadWriteFinancialsAndAI) return;
-    setChatMessagesByProject((prev) => ({
-      ...prev,
-      [projectId]: [],
-    }));
+    setChatMessagesByProject((prev) => ({ ...prev, [projectId]: [] }));
   };
+
+  if (!authReady) {
+    return (
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+        <ActivityIndicator />
+        <Text style={{ marginTop: 12, color: "#64748b" }}>Loading HomeMate AI…</Text>
+      </View>
+    );
+  }
 
   return (
     <AppContext.Provider
@@ -1191,6 +1013,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateStageProgress,
         appendProjectChatMessages,
         clearProjectChat,
+        refresh,
       }}
     >
       {children}

@@ -39,7 +39,7 @@ export function CreateProjectModal({ visible, onClose }: Props) {
     onClose();
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     setErrorMsg(null);
     const parsedFloors = floorCount.trim() ? Number(floorCount) : undefined;
     const parsedArea = floorAreaM2.trim() ? Number(floorAreaM2) : undefined;
@@ -52,7 +52,7 @@ export function CreateProjectModal({ visible, onClose }: Props) {
       return;
     }
 
-    const res = createProject({
+    const res = await createProject({
       name,
       projectType,
       floorCount: parsedFloors,

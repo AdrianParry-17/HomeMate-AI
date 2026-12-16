@@ -77,13 +77,13 @@ export function InviteCrewModal({ visible, onClose }: Props) {
     }
   };
 
-  const handleInvite = () => {
+  const handleInvite = async () => {
     setErrorMsg(null);
     setInfoMsg(null);
     const targetEmail = invitedEmail.trim().toLowerCase();
     const targetName = invitedName.trim();
 
-    const res = inviteCrewLeader({
+    const res = await inviteCrewLeader({
       invitedEmail: targetEmail,
       invitedName: targetName,
       canRecordAttendance: canAttendance,

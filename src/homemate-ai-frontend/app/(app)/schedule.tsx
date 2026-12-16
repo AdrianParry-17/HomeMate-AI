@@ -69,17 +69,17 @@ export default function ScheduleScreen() {
     );
   }
 
-  const handleMove = (stageId: string, direction: "up" | "down") => {
+  const handleMove = async (stageId: string, direction: "up" | "down") => {
     setBannerMsg(null);
-    const res = moveStage(stageId, direction);
+    const res = await moveStage(stageId, direction);
     if (!res.ok && res.error) {
       setBannerMsg({ type: "error", text: res.error });
     }
   };
 
-  const handleDelete = (stageId: string) => {
+  const handleDelete = async (stageId: string) => {
     setBannerMsg(null);
-    const res = deleteStage(stageId);
+    const res = await deleteStage(stageId);
     if (!res.ok) {
       setBannerMsg({
         type: "error",
