@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const candidates = ['.', 'src', 'src/web', 'src/frontend', 'web', 'frontend', 'app'];
+const candidates = ['.', 'src', 'src/homemate-ai-frontend', 'src/web', 'src/frontend', 'web', 'frontend', 'app'];
 
 function main() {
   const apps = candidates.flatMap((dir) => {
@@ -11,7 +11,7 @@ function main() {
     const deps = { ...pkg.dependencies, ...pkg.devDependencies };
     const dedicated = !['.', 'src'].includes(dir);
     const viteConfig = ['js', 'ts', 'mjs', 'mts', 'cjs', 'cts'].some((ext) => existsSync(join(dir, `vite.config.${ext}`)));
-    return dedicated || viteConfig || deps.vite ? [{ dir, pkg, deps }] : [];
+    return dedicated || viteConfig || deps.vite || deps.expo ? [{ dir, pkg, deps }] : [];
   });
 
   if (!apps.length) {
@@ -26,17 +26,17 @@ function main() {
     return;
   }
   if (apps.length > 1) {
-    throw new Error('More than one Vite package found; configure the correct app directory before testing.');
+    throw new Error('More than one frontend package found; configure the correct app directory before testing.');
   }
 
   const [{ dir, pkg, deps }] = apps;
-  if (!deps.vite) {
-    throw new Error(`Frontend in ${dir} must declare Vite as a dependency.`);
+  if (!deps.vite && !deps.expo) {
+    throw new Error(`Frontend in ${dir} must declare Vite or Expo as a dependency.`);
   }
   if (!existsSync(join(dir, 'package-lock.json'))) {
     throw new Error(`Missing npm lockfile in ${dir}; commit package-lock.json before using npm ci.`);
   }
-  for (const name of ['lint', 'build']) {
+  for (const name of ['lint', 'build', 'test']) {
     if (typeof pkg.scripts?.[name] !== 'string' || !pkg.scripts[name].trim()) {
       throw new Error(`Missing npm script: ${name}`);
     }
