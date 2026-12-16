@@ -1,11 +1,15 @@
 -- -----------------------------------------------------------------------------
--- Add the expense note to the AI project context (ADR-004, ADR-006).
+-- Two additions to the AI project context (ADR-004, ADR-006):
 --
--- get_ai_project_context returned only the item name of the 10 latest expenses.
--- Owners write useful details in the note, so it is now included. Notes are free
--- text and may contain phone numbers or e-mail addresses: the Edge Functions run
--- PiiSanitizer on every string of this snapshot before it reaches the AI
--- (ADR-006 layer 2). Nothing else in the function changes.
+-- 1. Expense notes. get_ai_project_context returned only the item name of the
+--    10 latest expenses; owners write useful details in the note, so it is now
+--    included. Notes are free text and may contain phone numbers or e-mail
+--    addresses: the Edge Functions run PiiSanitizer on every string of this
+--    snapshot before it reaches the AI (ADR-006 layer 2).
+-- 2. The unit of labour. "units" mixed days (daily workers) and hours (hourly
+--    workers), so the AI could not tell 26.5 days from 208 hours. Each labour
+--    row now has "unit": "days" or "hours", taken from the rate type captured
+--    on the attendance records. Rows are listed in alias order (Worker_01 first).
 -- -----------------------------------------------------------------------------
 create or replace function public.get_ai_project_context(p_project_id uuid)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
@@ -46,13 +50,15 @@ begin
                           limit 10) x),
     'labour_last_30_days', (select coalesce(jsonb_agg(jsonb_build_object(
                               'worker', w.alias || ' (' || w.trade || ')',
-                              'units', t.units, 'estimated_wage', t.wage)), '[]'::jsonb)
-                            from (select worker_id, sum(units) as units,
+                              'units', t.units,
+                              'unit', case t.rate_type_snapshot when 'hourly' then 'hours' else 'days' end,
+                              'estimated_wage', t.wage) order by w.alias), '[]'::jsonb)
+                            from (select worker_id, rate_type_snapshot, sum(units) as units,
                                          sum(round(units * captured_rate))::bigint as wage
                                   from public.attendance_records
                                   where project_id = p_project_id
                                     and work_date >= (now() at time zone 'Asia/Ho_Chi_Minh')::date - 30
-                                  group by worker_id) t
+                                  group by worker_id, rate_type_snapshot) t
                             join w on w.id = t.worker_id),
     'recent_chat', (select coalesce(jsonb_agg(jsonb_build_object('role', role, 'content', content)
                       order by created_at), '[]'::jsonb)
