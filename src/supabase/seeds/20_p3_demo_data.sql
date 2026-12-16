@@ -29,11 +29,16 @@ where c.project_id = '00000000-0000-0000-0000-0000000000b3' and c.name = v.name;
 
 -- 2. Workers. Worker_01 is fixed by the tests; phone stored without spaces
 --    because workers.phone must match ^0[0-9]{9}$.
-insert into public.workers (project_id, full_name, phone, trade, rate_type, agreed_rate)
-values ('00000000-0000-0000-0000-0000000000b3', 'Trần Văn Thử', '0901234567', 'Mason', 'daily', 550000);
+--    get_ai_project_context numbers workers by created_at (then id). The whole
+--    seed runs in one transaction, so now() is the same for every row and the
+--    aliases would follow the random ids. created_at is therefore set one
+--    minute apart, so Worker_01 is always "Trần Văn Thử (Mason)".
+insert into public.workers (project_id, full_name, phone, trade, rate_type, agreed_rate, created_at)
+values ('00000000-0000-0000-0000-0000000000b3', 'Trần Văn Thử', '0901234567', 'Mason', 'daily', 550000,
+        now() - interval '1 day');
 
 -- Workers 02–20: every 4th worker is paid by the hour; every 3rd has no phone.
-insert into public.workers (project_id, full_name, phone, trade, rate_type, agreed_rate)
+insert into public.workers (project_id, full_name, phone, trade, rate_type, agreed_rate, created_at)
 select '00000000-0000-0000-0000-0000000000b3',
        (array['Nguyễn Văn An', 'Lê Văn Bình', 'Phạm Văn Cường', 'Hoàng Văn Dũng', 'Võ Văn Em',
               'Đặng Văn Phúc', 'Bùi Văn Giang', 'Đỗ Văn Hải', 'Hồ Văn Khoa', 'Ngô Văn Lâm',
@@ -42,7 +47,8 @@ select '00000000-0000-0000-0000-0000000000b3',
        case when n % 3 = 0 then null else '09' || lpad(n::text, 8, '0') end,
        (array['Mason', 'Helper', 'Electrician', 'Plumber', 'Carpenter', 'Painter'])[1 + n % 6],
        case when n % 4 = 0 then 'hourly' else 'daily' end::public.rate_type,
-       case when n % 4 = 0 then 60000 else 350000 + (n % 5) * 25000 end
+       case when n % 4 = 0 then 60000 else 350000 + (n % 5) * 25000 end,
+       now() - interval '1 day' + (n - 1) * interval '1 minute'
 from generate_series(2, 20) as n;
 
 -- 3. Expenses (100 rows).
