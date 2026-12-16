@@ -30,6 +30,7 @@ export class StagePlanValidator {
       throw this.invalid(`expected 1 to ${MAX_STAGES} stages`);
     }
 
+    let previousStart = "";
     return stages.map((item, i) => {
       // deno-lint-ignore no-explicit-any
       const s = item as any;
@@ -43,6 +44,11 @@ export class StagePlanValidator {
       if (s.planned_end_date < s.planned_start_date) {
         throw this.invalid(`stage ${i + 1} ends before it starts`); // BR-07
       }
+      // Stages may overlap (parallel work), but must be listed in start order.
+      if (s.planned_start_date < previousStart) {
+        throw this.invalid(`stage ${i + 1} starts before stage ${i}`);
+      }
+      previousStart = s.planned_start_date;
       const keyTasks = Array.isArray(s.key_tasks)
         ? s.key_tasks
           .filter((t: unknown): t is string => typeof t === "string" && t.trim().length > 0)

@@ -34,8 +34,17 @@ export interface ProjectSnapshot {
     transaction_date: string;
     note?: string | null;
   }[];
-  labour_last_30_days: { worker: string; units: number; estimated_wage: number }[];
+  labour_last_30_days: { worker: string; units: number; unit?: "days" | "hours"; estimated_wage: number }[];
   recent_chat: { role: "user" | "assistant"; content: string }[];
+  // Added by build(): sums computed in code, so the AI never adds up numbers itself.
+  totals?: LabourTotals;
+}
+
+export interface LabourTotals {
+  labour_last_30_days_wage: number;
+  labour_last_30_days_days: number;
+  labour_last_30_days_hours: number;
+  labour_last_30_days_workers: number;
 }
 
 export interface ProjectContext {
@@ -99,6 +108,7 @@ export class ProjectContextBuilder {
       ...this.snapshot,
       recent_chat: [...this.snapshot.recent_chat],
       recent_expenses: [...this.snapshot.recent_expenses],
+      totals: this.labourTotals(),
     };
     let json = JSON.stringify(s);
     while (estimateTokens(json) > this.maxTokens) {
@@ -113,6 +123,23 @@ export class ProjectContextBuilder {
     }
 
     return { snapshot: s, json, missingRecords, estimatedTokens: estimateTokens(json) };
+  }
+
+  // The model added 20 wages wrongly in testing, so totals are computed here.
+  // Amounts are whole VND; days and hours are rounded to 2 decimals.
+  private labourTotals(): LabourTotals {
+    const rows = this.snapshot.labour_last_30_days;
+    const sum = (unit: "days" | "hours") =>
+      Math.round(
+        rows.filter((r) => (r.unit ?? "days") === unit).reduce((t, r) => t + Number(r.units), 0) * 100,
+      ) /
+      100;
+    return {
+      labour_last_30_days_wage: rows.reduce((t, r) => t + Number(r.estimated_wage), 0),
+      labour_last_30_days_days: sum("days"),
+      labour_last_30_days_hours: sum("hours"),
+      labour_last_30_days_workers: rows.length,
+    };
   }
 
   private findMissingRecords(): string[] {

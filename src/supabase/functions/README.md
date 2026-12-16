@@ -18,7 +18,7 @@ Both functions are owner-only. They run with the caller's JWT, so RLS and the RP
 
 ```bash
 npx supabase secrets set GEMINI_API_KEY=<key>
-npx supabase secrets set GEMINI_MODEL=gemini-2.5-flash   # optional, this is the default
+npx supabase secrets set GEMINI_MODEL=gemini-3.5-flash-lite   # optional, this is the default
 npx supabase db push                                      # migration 4: expense notes in the AI context
 npx supabase functions deploy ask-assistant
 npx supabase functions deploy generate-stage-plan

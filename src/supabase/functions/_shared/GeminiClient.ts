@@ -4,7 +4,7 @@
 import { AIProvider, AIRequest, JsonSchema } from "./AIProvider.ts";
 import { AIUnavailableError, AppError } from "./errors.ts";
 
-export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 type FetchFn = typeof fetch;
 

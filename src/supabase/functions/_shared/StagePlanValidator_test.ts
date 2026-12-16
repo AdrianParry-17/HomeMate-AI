@@ -49,8 +49,19 @@ Deno.test("rejects malformed plans as an AI failure, never as a broken draft (R0
     { stages: [stage("S", "04/01/2027", "2027-01-10")] },
     { stages: [stage("S", "2027-02-30", "2027-03-01")] },
     { stages: [stage("S", "2027-01-10", "2027-01-04")] }, // BR-07: end before start
+    { stages: [stage("A", "2027-02-01", "2027-03-01"), stage("B", "2027-01-15", "2027-02-10")] }, // out of order
   ];
   for (const raw of bad) {
     assertThrows(() => v.validate(raw), AIUnavailableError, undefined, JSON.stringify(raw)?.slice(0, 60));
   }
+});
+
+Deno.test("allows overlapping stages for parallel work", () => {
+  const drafts = v.validate({
+    stages: [
+      stage("Brickwork", "2027-03-01", "2027-04-30"),
+      stage("MEP rough-in", "2027-04-01", "2027-05-15"),
+    ],
+  });
+  assertEquals(drafts.map((d) => d.name), ["Brickwork", "MEP rough-in"]);
 });

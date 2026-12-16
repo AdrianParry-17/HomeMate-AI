@@ -1,3 +1,5 @@
+import { detectLanguage } from "./language.ts";
+
 // FR-23, BR-12, UC-10 E1: every AI answer and draft carries a limitation, and
 // requests for structural or legal certification are refused without calling
 // the AI. The texts match the Web App (aiAssistantService / mockAiSchedule).
@@ -28,9 +30,14 @@ const CERTIFICATION_KEYWORDS = [
   "giảm thép",
   "chịu tải",
   "cấp phép xây dựng",
+  // The same requests typed without Vietnamese accents.
+  "cot chiu luc",
+  "dap cot",
+  "cat dam",
+  "giam thep",
+  "chiu tai",
+  "cap phep xay dung",
 ];
-
-const VIETNAMESE_CHARS = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i;
 
 export interface AIAnswer {
   answer: string;
@@ -49,7 +56,7 @@ export class SafetyPolicy {
 
   // Answered without the AI, in the language of the question.
   refusal(question: string): AIAnswer {
-    const answer = VIETNAMESE_CHARS.test(question)
+    const answer = detectLanguage(question) === "Vietnamese"
       ? "HomeMate AI không thể phê duyệt thay đổi kết cấu hoặc xác nhận pháp lý. Việc dỡ bỏ hay thay đổi cột, dầm, thép chịu lực có thể gây sập công trình. Hãy mời kỹ sư kết cấu có chứng chỉ khảo sát tại chỗ trước khi thực hiện."
       : "HomeMate AI cannot approve structural changes or provide legal certification. Removing or altering columns, beams or rebar can cause structural failure. Please ask a licensed structural engineer to assess the site before making any change.";
     return this.attachDisclaimer(answer, [], true);

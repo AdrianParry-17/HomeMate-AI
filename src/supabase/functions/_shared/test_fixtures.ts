@@ -45,8 +45,8 @@ export function p3Snapshot(): ProjectSnapshot {
       },
     ],
     labour_last_30_days: [
-      { worker: "Worker_01 (Mason)", units: 26.5, estimated_wage: 14_575_000 },
-      { worker: "Worker_04 (Plumber)", units: 208, estimated_wage: 12_480_000 },
+      { worker: "Worker_01 (Mason)", units: 26.5, unit: "days", estimated_wage: 14_575_000 },
+      { worker: "Worker_04 (Plumber)", units: 208, unit: "hours", estimated_wage: 12_480_000 },
     ],
     recent_chat: [
       { role: "user", content: "How much have I spent?" },

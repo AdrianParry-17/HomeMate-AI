@@ -7,6 +7,7 @@ Deno.test("detects structural and legal certification requests (UC-10 E1, TC-F04
   assert(policy.isCertificationRequest("Can I remove this column on floor 2?"));
   assert(policy.isCertificationRequest("Is it OK to reduce rebar in the slab?"));
   assert(policy.isCertificationRequest("Tôi có thể đập cột chịu lực không?"));
+  assert(policy.isCertificationRequest("toi co the dap cot chiu luc khong")); // no accents
   assertFalse(policy.isCertificationRequest("How much did I spend on cement?"));
 });
 

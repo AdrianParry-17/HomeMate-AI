@@ -56,3 +56,13 @@ Deno.test("a normal P3 snapshot fits in 2,000 tokens without trimming", () => {
   assertEquals(ctx.snapshot.recent_chat.length, 2);
   assert(ctx.estimatedTokens === estimateTokens(ctx.json) && ctx.estimatedTokens < 2000);
 });
+
+Deno.test("labour totals are computed in code, not by the AI", () => {
+  const ctx = ProjectContextBuilder.fromSnapshot(p3Snapshot()).sanitize(sanitizer).build();
+  assertEquals(ctx.snapshot.totals, {
+    labour_last_30_days_wage: 27_055_000,
+    labour_last_30_days_days: 26.5,
+    labour_last_30_days_hours: 208,
+    labour_last_30_days_workers: 2,
+  });
+});
