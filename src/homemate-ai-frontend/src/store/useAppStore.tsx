@@ -21,6 +21,12 @@ import {
   UserProfile,
 } from "../types/domain";
 import { getTodayHoChiMinhIso, parseFlexibleDateToIso } from "../utils/dates";
+import {
+  ExpenseFormInput,
+  validateCategoryName,
+  validateExpenseInput,
+} from "../utils/budgetMetrics";
+import { formatVnd } from "../utils/currency";
 import { resolveProjectAccess } from "../utils/permissions";
 import {
   canTransitionStageStatus,
@@ -114,6 +120,27 @@ interface AppContextValue {
     }
   ) => Promise<ActionResult>;
   revokeMember: (membershipId: string) => Promise<ActionResult>;
+
+  // F01: Budget, Categories & Expenses
+  saveBudgetSetup: (input: {
+    totalPlannedBudget: number;
+    categories: { id: string; plannedAmount: number }[];
+  }) => Promise<ActionResult & { warning?: string }>;
+  addBudgetCategory: (
+    name: string,
+    plannedAmount: number
+  ) => Promise<ActionResult & { warning?: string }>;
+  renameBudgetCategory: (
+    categoryId: string,
+    newName: string
+  ) => Promise<ActionResult>;
+  deleteBudgetCategory: (categoryId: string) => Promise<ActionResult>;
+  addExpense: (input: ExpenseFormInput) => Promise<ActionResult>;
+  updateExpense: (
+    expenseId: string,
+    input: ExpenseFormInput
+  ) => Promise<ActionResult>;
+  deleteExpense: (expenseId: string) => Promise<ActionResult>;
 
   // F02: Stage planning & progress
   confirmStageDraft: (
@@ -710,6 +737,290 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   // ===========================================================================
+  // F01: Budget, Categories & Expense Tracking
+  // ===========================================================================
+
+  const buildAllocationWarning = (
+    totalBudget: number,
+    categories: { plannedAmount: number }[]
+  ): string | undefined => {
+    const allocated = categories.reduce((sum, c) => sum + c.plannedAmount, 0);
+    if (totalBudget > 0 && allocated > totalBudget) {
+      const diff = allocated - totalBudget;
+      return `Warning: Category allocations (${formatVnd(allocated)}) exceed the total budget (${formatVnd(totalBudget)}) by ${formatVnd(diff)}.`;
+    }
+    return undefined;
+  };
+
+  const saveBudgetSetup = async (input: {
+    totalPlannedBudget: number;
+    categories: { id: string; plannedAmount: number }[];
+  }): Promise<ActionResult & { warning?: string }> => {
+    if (!currentUser || !currentProject || !access.canReadWriteFinancialsAndAI) {
+      return { ok: false, error: "Only the Household Owner can manage the project budget." };
+    }
+    if (
+      !Number.isInteger(input.totalPlannedBudget) ||
+      input.totalPlannedBudget <= 0
+    ) {
+      return {
+        ok: false,
+        error: "Total planned budget must be a whole positive VND amount greater than 0.",
+      };
+    }
+    for (const cat of input.categories) {
+      if (!Number.isInteger(cat.plannedAmount) || cat.plannedAmount < 0) {
+        return {
+          ok: false,
+          error: "Each category planned amount must be a whole VND integer (0 or greater).",
+        };
+      }
+    }
+
+    const projectId = currentProject.id;
+    const res = await write(
+      "Could not save the budget setup.",
+      async () => {
+        const budgetRes = await supabase
+          .from("project_budgets")
+          .upsert(
+            {
+              project_id: projectId,
+              total_planned_amount: input.totalPlannedBudget,
+            },
+            { onConflict: "project_id" }
+          );
+        if (budgetRes.error) return budgetRes;
+
+        for (const cat of input.categories) {
+          const catRes = await supabase
+            .from("budget_categories")
+            .update({ planned_amount: cat.plannedAmount })
+            .eq("id", cat.id)
+            .eq("project_id", projectId);
+          if (catRes.error) return catRes;
+        }
+      },
+      "Budget and categories saved."
+    );
+
+    if (!res.ok) return res;
+    const warning = buildAllocationWarning(
+      input.totalPlannedBudget,
+      input.categories
+    );
+    return { ...res, warning };
+  };
+
+  const addBudgetCategory = async (
+    name: string,
+    plannedAmount: number
+  ): Promise<ActionResult & { warning?: string }> => {
+    if (!currentUser || !currentProject || !access.canReadWriteFinancialsAndAI) {
+      return { ok: false, error: "Only the Household Owner can add budget categories." };
+    }
+    const nameCheck = validateCategoryName(name, currentProject.categories);
+    if (!nameCheck.ok) return { ok: false, error: nameCheck.error };
+
+    if (!Number.isInteger(plannedAmount) || plannedAmount < 0) {
+      return {
+        ok: false,
+        error: "Category amount must be a whole VND integer (0 or greater).",
+      };
+    }
+
+    const nextSort = currentProject.categories.length + 1;
+    const projectId = currentProject.id;
+    const res = await write(
+      "Could not add budget category.",
+      async () =>
+        supabase.from("budget_categories").insert({
+          project_id: projectId,
+          name: nameCheck.name,
+          planned_amount: plannedAmount,
+          sort_order: nextSort,
+        }),
+      `Added category "${nameCheck.name}".`
+    );
+
+    if (!res.ok) return res;
+    const warning = buildAllocationWarning(currentProject.totalPlannedBudget, [
+      ...currentProject.categories,
+      { plannedAmount },
+    ]);
+    return { ...res, warning };
+  };
+
+  const renameBudgetCategory = async (
+    categoryId: string,
+    newName: string
+  ): Promise<ActionResult> => {
+    if (!currentUser || !currentProject || !access.canReadWriteFinancialsAndAI) {
+      return { ok: false, error: "Only the Household Owner can rename categories." };
+    }
+    if (!currentProject.categories.some((c) => c.id === categoryId)) {
+      return { ok: false, error: "Category not found." };
+    }
+    const nameCheck = validateCategoryName(
+      newName,
+      currentProject.categories,
+      categoryId
+    );
+    if (!nameCheck.ok) return { ok: false, error: nameCheck.error };
+
+    return write(
+      "Could not rename category.",
+      async () =>
+        supabase
+          .from("budget_categories")
+          .update({ name: nameCheck.name })
+          .eq("id", categoryId)
+          .eq("project_id", currentProject.id),
+      `Renamed category to "${nameCheck.name}".`
+    );
+  };
+
+  const deleteBudgetCategory = async (
+    categoryId: string
+  ): Promise<ActionResult> => {
+    if (!currentUser || !currentProject || !access.canReadWriteFinancialsAndAI) {
+      return { ok: false, error: "Only the Household Owner can delete categories." };
+    }
+    const target = currentProject.categories.find((c) => c.id === categoryId);
+    if (!target) {
+      return { ok: false, error: "Category not found." };
+    }
+    const hasExpenses = (currentProject.expenses ?? []).some(
+      (e) => e.categoryId === categoryId
+    );
+    if (hasExpenses) {
+      return {
+        ok: false,
+        error: `Cannot delete "${target.name}" because expenses are already recorded under it.`,
+      };
+    }
+
+    return write(
+      "Could not delete category.",
+      async () =>
+        supabase
+          .from("budget_categories")
+          .delete()
+          .eq("id", categoryId)
+          .eq("project_id", currentProject.id),
+      `Deleted category "${target.name}".`
+    );
+  };
+
+  const addExpense = async (input: ExpenseFormInput): Promise<ActionResult> => {
+    if (!currentUser || !currentProject || !access.canReadWriteFinancialsAndAI) {
+      return { ok: false, error: "Only the Household Owner can record expenses." };
+    }
+    const check = validateExpenseInput(
+      input,
+      currentProject.categories.map((c) => c.id)
+    );
+    if (!check.ok) return { ok: false, error: check.error };
+
+    const { data } = check;
+    if (
+      data.stageId &&
+      !currentProject.stages.some((s) => s.id === data.stageId)
+    ) {
+      return { ok: false, error: "Selected construction stage was not found." };
+    }
+
+    return write(
+      "Could not save expense.",
+      async () =>
+        supabase.from("expenses").insert({
+          project_id: currentProject.id,
+          category_id: data.categoryId,
+          stage_id: data.stageId ?? null,
+          item_name: data.itemName,
+          quantity: data.quantity,
+          unit: data.unit,
+          unit_price: data.unitPrice,
+          transaction_date: data.transactionDate,
+          note: data.note ?? null,
+          created_by: currentUser.id,
+        }),
+      `Saved expense "${data.itemName}" (${formatVnd(data.lineTotal)}).`
+    );
+  };
+
+  const updateExpense = async (
+    expenseId: string,
+    input: ExpenseFormInput
+  ): Promise<ActionResult> => {
+    if (!currentUser || !currentProject || !access.canReadWriteFinancialsAndAI) {
+      return { ok: false, error: "Only the Household Owner can edit expenses." };
+    }
+    const existing = (currentProject.expenses ?? []).find(
+      (e) => e.id === expenseId
+    );
+    if (!existing) {
+      return { ok: false, error: "Expense not found." };
+    }
+    const check = validateExpenseInput(
+      input,
+      currentProject.categories.map((c) => c.id)
+    );
+    if (!check.ok) return { ok: false, error: check.error };
+
+    const { data } = check;
+    if (
+      data.stageId &&
+      !currentProject.stages.some((s) => s.id === data.stageId)
+    ) {
+      return { ok: false, error: "Selected construction stage was not found." };
+    }
+
+    return write(
+      "Could not update expense.",
+      async () =>
+        supabase
+          .from("expenses")
+          .update({
+            category_id: data.categoryId,
+            stage_id: data.stageId ?? null,
+            item_name: data.itemName,
+            quantity: data.quantity,
+            unit: data.unit,
+            unit_price: data.unitPrice,
+            transaction_date: data.transactionDate,
+            note: data.note ?? null,
+          })
+          .eq("id", expenseId)
+          .eq("project_id", currentProject.id),
+      `Updated expense "${data.itemName}" (${formatVnd(data.lineTotal)}).`
+    );
+  };
+
+  const deleteExpense = async (expenseId: string): Promise<ActionResult> => {
+    if (!currentUser || !currentProject || !access.canReadWriteFinancialsAndAI) {
+      return { ok: false, error: "Only the Household Owner can delete expenses." };
+    }
+    const existing = (currentProject.expenses ?? []).find(
+      (e) => e.id === expenseId
+    );
+    if (!existing) {
+      return { ok: false, error: "Expense not found." };
+    }
+
+    return write(
+      "Could not delete expense.",
+      async () =>
+        supabase
+          .from("expenses")
+          .delete()
+          .eq("id", expenseId)
+          .eq("project_id", currentProject.id),
+      `Deleted expense "${existing.itemName}".`
+    );
+  };
+
+  // ===========================================================================
   // F02: Construction Stage Planning & Progress
   // ===========================================================================
 
@@ -1005,6 +1316,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         declineInvitation,
         updateMemberPermissions,
         revokeMember,
+        saveBudgetSetup,
+        addBudgetCategory,
+        renameBudgetCategory,
+        deleteBudgetCategory,
+        addExpense,
+        updateExpense,
+        deleteExpense,
         confirmStageDraft,
         addStage,
         updateStage,

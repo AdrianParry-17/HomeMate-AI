@@ -6,6 +6,7 @@
 import { supabase } from "../lib/supabase";
 import {
   BudgetCategory,
+  Expense,
   Project,
   ProjectMember,
   StageSummary,
@@ -22,6 +23,21 @@ interface StageRow {
   actual_start_date: string | null;
   actual_end_date: string | null;
   progress_note: string | null;
+}
+
+interface ExpenseRow {
+  id: string;
+  project_id: string;
+  category_id: string;
+  stage_id: string | null;
+  item_name: string;
+  quantity: number | string;
+  unit: string;
+  unit_price: number | string;
+  line_total: number | string;
+  transaction_date: string;
+  note: string | null;
+  created_at: string;
 }
 
 interface ProjectRow {
@@ -43,6 +59,7 @@ interface ProjectRow {
     planned_amount: number;
     sort_order: number;
   }[];
+  expenses?: ExpenseRow[] | null;
   stages: StageRow[];
 }
 
@@ -81,6 +98,23 @@ export function mapStage(row: StageRow): StageSummary {
   };
 }
 
+export function mapExpense(row: ExpenseRow): Expense {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    categoryId: row.category_id,
+    stageId: opt(row.stage_id),
+    itemName: row.item_name,
+    quantity: Number(row.quantity),
+    unit: row.unit,
+    unitPrice: Number(row.unit_price),
+    lineTotal: Number(row.line_total),
+    transactionDate: row.transaction_date,
+    note: opt(row.note),
+    createdAt: opt(row.created_at),
+  };
+}
+
 function mapProject(row: ProjectRow): Project {
   const categories: BudgetCategory[] = [...(row.budget_categories ?? [])]
     .sort((a, b) => a.sort_order - b.sort_order)
@@ -90,6 +124,15 @@ function mapProject(row: ProjectRow): Project {
       name: c.name,
       plannedAmount: Number(c.planned_amount),
     }));
+
+  const expenses: Expense[] = [...(row.expenses ?? [])]
+    .map(mapExpense)
+    .sort((a, b) => {
+      if (a.transactionDate !== b.transactionDate) {
+        return b.transactionDate.localeCompare(a.transactionDate);
+      }
+      return (b.createdAt ?? "").localeCompare(a.createdAt ?? "");
+    });
 
   return {
     id: row.id,
@@ -102,6 +145,7 @@ function mapProject(row: ProjectRow): Project {
     status: row.status === "active" ? "active" : "completed",
     totalPlannedBudget: Number(one(row.project_budgets)?.total_planned_amount ?? 0),
     categories,
+    expenses,
     stages: (row.stages ?? []).map(mapStage),
   };
 }
@@ -128,6 +172,8 @@ export async function loadWorkspace(user: {
          target_start_date, status,
          project_budgets ( total_planned_amount ),
          budget_categories ( id, name, planned_amount, sort_order ),
+         expenses ( id, project_id, category_id, stage_id, item_name, quantity, unit,
+                    unit_price, line_total, transaction_date, note, created_at ),
          stages ( id, name, sequence_order, status, planned_start_date, planned_end_date,
                   actual_start_date, actual_end_date, progress_note )`
       )
