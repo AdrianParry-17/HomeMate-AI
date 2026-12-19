@@ -4,6 +4,7 @@
 import {
   AttendanceDraft,
   AttendanceEntry,
+  AttendanceRecord,
   AttendanceStatus,
   RateType,
   WageRow,
@@ -199,6 +200,46 @@ export function buildAttendanceEntries(
     }
   }
   return { entries, errors };
+}
+
+// Pay type that applies to a worker's row on a date. A saved record keeps the
+// pay type it was created with (the database trigger never changes
+// rate_type_snapshot), so after an owner switches a worker between daily and
+// hourly pay, existing records are still edited with their original type.
+// Owners read the snapshot; crew leaders cannot, so it is inferred from the
+// saved status ("absent" fits both types, so the current type is used).
+export function recordedRateType(worker: Worker, record?: AttendanceRecord): RateType {
+  if (!record) return worker.rateType;
+  if (record.rateTypeSnapshot) return record.rateTypeSnapshot;
+  if (record.status === "hourly") return "hourly";
+  if (record.status === "full_day" || record.status === "half_day") return "daily";
+  return worker.rateType;
+}
+
+// Workers as they apply to one date: each worker's pay type is the one of
+// their saved record on that date, if any.
+export function workersForDate(workers: Worker[], records: AttendanceRecord[]): Worker[] {
+  const byWorker = new Map(records.map((r) => [r.workerId, r]));
+  return workers.map((w) => {
+    const rateType = recordedRateType(w, byWorker.get(w.id));
+    return rateType === w.rateType ? w : { ...w, rateType };
+  });
+}
+
+// Workers whose saved record on a date has a different pay type from the
+// worker's current one. upsert_attendance cannot change such a record: the
+// insert row gets the current pay type from the trigger and fails
+// attendance_status_matches_rate_chk before ON CONFLICT turns it into an
+// update. The screen shows these rows read-only and leaves them out of the
+// save, so the other workers of that date can still be saved.
+export function payTypeChangedIds(workers: Worker[], records: AttendanceRecord[]): Set<string> {
+  const byId = new Map(workers.map((w) => [w.id, w]));
+  const ids = new Set<string>();
+  for (const r of records) {
+    const w = byId.get(r.workerId);
+    if (w && recordedRateType(w, r) !== w.rateType) ids.add(w.id);
+  }
+  return ids;
 }
 
 // Wage preview for one form row (owner only). An existing record keeps the

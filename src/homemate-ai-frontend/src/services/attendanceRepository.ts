@@ -131,11 +131,12 @@ interface AttendanceRow {
   status: AttendanceStatus;
   units: number | string;
   captured_rate?: number | null;
+  rate_type_snapshot?: RateType | null;
   note?: string | null;
 }
 
-// Records of one date. Owner reads attendance_records (with the captured rate);
-// crew reads attendance_sheet (no money).
+// Records of one date. Owner reads attendance_records (with the captured rate
+// and pay type); crew reads attendance_sheet (no money).
 export async function loadDay(
   projectId: string,
   workDate: string,
@@ -144,7 +145,7 @@ export async function loadDay(
   const query = isOwner
     ? supabase
       .from("attendance_records")
-      .select("id, worker_id, work_date, status, units, captured_rate, note")
+      .select("id, worker_id, work_date, status, units, captured_rate, rate_type_snapshot, note")
     : supabase.from("attendance_sheet").select("id, worker_id, work_date, status, units, note");
   const { data, error } = await query.eq("project_id", projectId).eq("work_date", workDate);
   if (error) return fail(error, "Could not load the attendance.");
@@ -157,6 +158,7 @@ export async function loadDay(
       status: r.status,
       units: Number(r.units),
       capturedRate: r.captured_rate == null ? undefined : Number(r.captured_rate),
+      rateTypeSnapshot: r.rate_type_snapshot ?? undefined,
       note: r.note ?? undefined,
     })),
   };
@@ -178,26 +180,46 @@ export async function saveDay(
   return { ok: true, data: Number(data ?? entries.length) };
 }
 
+interface WageViewRow {
+  worker_id: string;
+  work_date: string;
+  status: AttendanceStatus;
+  units: number | string;
+  captured_rate: number;
+  estimated_wage: number;
+}
+
+// The API returns at most max_rows (1,000) rows per request, so the wage rows
+// are read page by page; totals are only correct with every row of the period.
+export const WAGE_PAGE_SIZE = 1000;
+const WAGE_MAX_PAGES = 100;
+
 // Wage rows for a period (owner only; v_attendance_wages uses the caller's RLS).
 export async function loadWages(projectId: string, from: string, to: string): Promise<Result<WageRow[]>> {
-  const { data, error } = await supabase
-    .from("v_attendance_wages")
-    .select("worker_id, work_date, status, units, captured_rate, estimated_wage")
-    .eq("project_id", projectId)
-    .gte("work_date", from)
-    .lte("work_date", to)
-    .order("work_date", { ascending: true });
-  if (error) return fail(error, "Could not load the wage summary.");
+  const rows: WageViewRow[] = [];
+  for (let page = 0;; page++) {
+    if (page === WAGE_MAX_PAGES) {
+      return { ok: false, error: "The period has too many records. Choose a shorter period." };
+    }
+    const start = page * WAGE_PAGE_SIZE;
+    const { data, error } = await supabase
+      .from("v_attendance_wages")
+      .select("worker_id, work_date, status, units, captured_rate, estimated_wage")
+      .eq("project_id", projectId)
+      .gte("work_date", from)
+      .lte("work_date", to)
+      // One record per worker and date, so this order is stable across pages.
+      .order("work_date", { ascending: true })
+      .order("worker_id", { ascending: true })
+      .range(start, start + WAGE_PAGE_SIZE - 1);
+    if (error) return fail(error, "Could not load the wage summary.");
+    const batch = (data ?? []) as WageViewRow[];
+    rows.push(...batch);
+    if (batch.length < WAGE_PAGE_SIZE) break;
+  }
   return {
     ok: true,
-    data: ((data ?? []) as {
-      worker_id: string;
-      work_date: string;
-      status: AttendanceStatus;
-      units: number | string;
-      captured_rate: number;
-      estimated_wage: number;
-    }[]).map((r) => ({
+    data: rows.map((r) => ({
       workerId: r.worker_id,
       workDate: r.work_date,
       status: r.status,

@@ -2,17 +2,20 @@
 // from the PA4 test cases TC-F03-01..10 and AC-07 (Seed D: W1 daily 500,000,
 // W2 hourly 50,000, W3 inactive daily 400,000, W4 daily 300,000).
 import { describe, expect, it } from "vitest";
-import { AttendanceDraft, WageRow, Worker } from "../types/attendance";
+import { AttendanceDraft, AttendanceRecord, WageRow, Worker } from "../types/attendance";
 import {
   buildAttendanceEntries,
   computeWage,
   formatRate,
   isFutureDate,
   parseHours,
+  payTypeChangedIds,
   previewWage,
+  recordedRateType,
   summarizeWages,
   unitsFor,
   validateWorkerInput,
+  workersForDate,
 } from "./wages";
 
 const W1: Worker = { id: "w1", projectId: "p1", fullName: "Nguyễn Văn Ba", trade: "Mason", rateType: "daily", agreedRate: 500_000, isActive: true };
@@ -203,6 +206,59 @@ describe("buildAttendanceEntries (FR-19, TC-F03-05/06)", () => {
     expect(entries).toEqual([]);
     expect(errors.w2).toMatch(/between/);
     expect(errors.w3).toMatch(/deactivated/);
+  });
+});
+
+describe("pay type of saved records after a pay type change", () => {
+  // W1 was daily when these records were saved; the owner then made W1 hourly.
+  const W1_NOW_HOURLY: Worker = { ...W1, rateType: "hourly", agreedRate: 70_000 };
+  const record = (status: AttendanceRecord["status"], snapshot?: AttendanceRecord["rateTypeSnapshot"]): AttendanceRecord => ({
+    id: "a1",
+    workerId: "w1",
+    workDate: "2026-12-18",
+    status,
+    units: unitsFor(status, 8),
+    capturedRate: 500_000,
+    rateTypeSnapshot: snapshot,
+  });
+
+  it("uses the saved snapshot for owners, including absent records", () => {
+    expect(recordedRateType(W1_NOW_HOURLY, record("full_day", "daily"))).toBe("daily");
+    expect(recordedRateType(W1_NOW_HOURLY, record("absent", "daily"))).toBe("daily");
+  });
+
+  it("infers the type from the status for crew leaders, who cannot read the snapshot", () => {
+    expect(recordedRateType(W1_NOW_HOURLY, record("half_day"))).toBe("daily");
+    expect(recordedRateType(W1, record("hourly"))).toBe("hourly");
+    expect(recordedRateType(W1_NOW_HOURLY, record("absent"))).toBe("hourly"); // absent fits both
+  });
+
+  it("uses the current type when there is no record", () => {
+    expect(recordedRateType(W1_NOW_HOURLY)).toBe("hourly");
+  });
+
+  it("shows each row with the pay type of its saved record", () => {
+    const day = workersForDate([W1_NOW_HOURLY, W2], [record("full_day", "daily")]);
+    expect(day[0].rateType).toBe("daily");
+    expect(day[1]).toBe(W2); // unchanged workers are kept as they are
+  });
+
+  it("flags only records saved with another pay type, so the rest of the day can be saved", () => {
+    const w2Record: AttendanceRecord = { ...record("hourly", "hourly"), id: "a2", workerId: "w2" };
+    const changed = payTypeChangedIds([W1_NOW_HOURLY, W2, W4], [record("full_day", "daily"), w2Record]);
+    expect([...changed]).toEqual(["w1"]);
+    expect(payTypeChangedIds([W1, W2], [record("full_day", "daily"), w2Record]).size).toBe(0);
+    // Absent fits both pay types, so a crew leader's absent record is not flagged.
+    expect(payTypeChangedIds([W1_NOW_HOURLY], [record("absent")]).size).toBe(0);
+    // The other workers still produce entries.
+    const { entries, errors } = buildAttendanceEntries([draft("w2", "hours", "8"), draft("w4", "full_day")], SEED_D);
+    expect(errors).toEqual({});
+    expect(entries).toHaveLength(2);
+  });
+
+  it("previews a locked record at its captured daily rate", () => {
+    const [w] = workersForDate([W1_NOW_HOURLY], [record("full_day", "daily")]);
+    expect(previewWage(draft("w1", "full_day"), w, 500_000)).toBe(500_000);
   });
 });
 

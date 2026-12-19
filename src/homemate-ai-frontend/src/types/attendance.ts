@@ -22,6 +22,7 @@ export interface AttendanceRecord {
   status: AttendanceStatus;
   units: number; // days (0 / 0.5 / 1) or hours (0.01..24)
   capturedRate?: number; // owner only; rate frozen when the record was created (BR-11)
+  rateTypeSnapshot?: RateType; // owner only; pay type frozen with the rate (the DB keeps it on update)
   note?: string;
 }
 
