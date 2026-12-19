@@ -18,8 +18,13 @@ import {
   askProjectAssistantWithTimeout,
   defaultMockAiAdapter,
 } from "../../src/services/aiAssistantService";
+import {
+  clearChatHistory,
+  liveAiAssistantAdapter,
+  loadChatHistory,
+} from "../../src/services/liveAiService";
 import { useAppStore } from "../../src/store/useAppStore";
-import { AiChatMessage, AiMockMode } from "../../src/types/domain";
+import { AiChatMessage, AiResponseMode } from "../../src/types/domain";
 import {
   buildSanitizedProjectContext,
   MAX_CHAT_QUESTION_LENGTH,
@@ -48,7 +53,8 @@ export default function AssistantScreen() {
   const [questionInput, setQuestionInput] = useState("");
   const [inputError, setInputError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [mockMode, setMockMode] = useState<AiMockMode>("normal");
+  const [mockMode, setMockMode] = useState<AiResponseMode>("live");
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [fallbackState, setFallbackState] = useState<{
     errorMessage: string;
     failedQuestion: string;
@@ -83,9 +89,31 @@ export default function AssistantScreen() {
     return () => clearTimeout(t);
   }, [currentProjectChatMessages.length, isLoading, fallbackState]);
 
-  const handleChangeMockMode = (nextMode: AiMockMode) => {
+  // Load the saved chat of this project (ai_chat_messages) when it opens.
+  const isOwner = access.canReadWriteFinancialsAndAI;
+  const projectIdForHistory = currentProject?.id;
+  useEffect(() => {
+    if (!projectIdForHistory || !isOwner) return;
+    let cancelled = false;
+    setHistoryError(null);
+    loadChatHistory(projectIdForHistory)
+      .then((history) => {
+        if (cancelled) return;
+        clearProjectChat(projectIdForHistory);
+        appendProjectChatMessages(projectIdForHistory, history);
+      })
+      .catch((err) => {
+        if (!cancelled) setHistoryError(err instanceof AiServiceError ? err.message : "Could not load the chat history.");
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectIdForHistory, isOwner]);
+
+  const handleChangeMockMode = (nextMode: AiResponseMode) => {
     setMockMode(nextMode);
-    defaultMockAiAdapter.setMode(nextMode);
+    if (nextMode !== "live") defaultMockAiAdapter.setMode(nextMode);
   };
 
   // BR-03 / NFR-03 / TC-F04-09: Only the Household Owner can access AI Assistant
@@ -146,7 +174,7 @@ export default function AssistantScreen() {
     const abortController = new AbortController();
     activeAbortRef.current = abortController;
     setIsLoading(true);
-    defaultMockAiAdapter.setMode(mockMode);
+    if (mockMode !== "live") defaultMockAiAdapter.setMode(mockMode);
 
     try {
       const response = await askProjectAssistantWithTimeout(
@@ -157,7 +185,7 @@ export default function AssistantScreen() {
           contextSummary: snapshot,
         },
         {
-          adapter: defaultMockAiAdapter,
+          adapter: mockMode === "live" ? liveAiAssistantAdapter : defaultMockAiAdapter,
           externalSignal: abortController.signal,
         }
       );
@@ -205,13 +233,24 @@ export default function AssistantScreen() {
     void executeQuestion(fallbackState.failedQuestion, true);
   };
 
-  const handleNewChat = () => {
+  const handleNewChat = async () => {
     activeAbortRef.current?.abort();
     activeAbortRef.current = null;
     setIsLoading(false);
     setFallbackState(null);
     setInputError(null);
-    clearProjectChat(currentProject.id);
+    setHistoryError(null);
+    const projectId = currentProject.id;
+    if (mockMode === "live") {
+      // The AI reads the last 6 saved turns; a new chat removes them.
+      try {
+        await clearChatHistory(projectId);
+      } catch (err) {
+        setHistoryError(err instanceof AiServiceError ? err.message : "Could not clear the chat history.");
+        return;
+      }
+    }
+    clearProjectChat(projectId);
   };
 
   const chatBoxHeight = Math.max(320, Math.min(480, Math.round(height * 0.48)));
@@ -323,6 +362,12 @@ export default function AssistantScreen() {
           </ScrollView>
 
           {/* Friendly Fallback + Retry (NFR-02, AC-10, TC-F04-07, TC-F04-08) */}
+          {historyError ? (
+            <Text className="text-xs font-semibold text-red-600">
+              {historyError}
+            </Text>
+          ) : null}
+
           {fallbackState && (
             <ChatFallbackBanner
               errorMessage={fallbackState.errorMessage}
