@@ -1,11 +1,12 @@
-# Edge Functions (AI)
+# Edge Functions
 
 Design: ADR-003 to ADR-006 and `docs/design/architecture/component-edge-functions.puml`.
 
-| Function              | Use case   | Request body                                                                        | Response                                            |
-| --------------------- | ---------- | ----------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `ask-assistant`       | UC-10, F04 | `{ projectId, question }`                                                           | `{ answer, disclaimer, isRefusal, missingRecords }` |
-| `generate-stage-plan` | UC-06, F02 | `{ projectId, projectType, floorCount?, floorAreaM2?, startDate, milestonesNote? }` | `{ drafts: StageDraft[], disclaimer }`              |
+| Function              | Use case   | Request body                                                                                                    | Response                                                                |
+| --------------------- | ---------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `ask-assistant`       | UC-10, F04 | `{ projectId, question }`                                                                                       | `{ answer, disclaimer, isRefusal, missingRecords }`                     |
+| `generate-stage-plan` | UC-06, F02 | `{ projectId, projectType, floorCount?, floorAreaM2?, startDate, milestonesNote? }`                             | `{ drafts: StageDraft[], disclaimer }`                                  |
+| `invite-crew`         | UC-02      | `{ project_id, email, full_name?, can_record_attendance, can_update_assigned_stages, stage_ids, redirect_to? }` | `{ memberId, userId, status, emailSent, existingAccount, inviteLink? }` |
 
 Errors: `{ error: { code, message } }` with `UNAUTHORIZED` 401, `FORBIDDEN` 403, `VALIDATION` 400, `TIMEOUT`
 504, `AI_UNAVAILABLE` 503 (show a retry button for the last two).
@@ -13,6 +14,14 @@ Errors: `{ error: { code, message } }` with `UNAUTHORIZED` 401, `FORBIDDEN` 403,
 Both functions are owner-only. They run with the caller's JWT, so RLS and the RPC owner checks apply.
 `ask-assistant` saves the sanitized question and the answer (with its disclaimer) in `ai_chat_messages`.
 `generate-stage-plan` saves nothing; the app saves a confirmed draft with the RPC `confirm_stage_plan`.
+
+`invite-crew` is owner-only too. It checks the project and the stages with the caller's JWT, then uses the
+service role key (provided by the Edge Runtime) only for the Auth admin API: it finds the account or sends a
+Supabase invitation email. If the email cannot be sent (the default Supabase mailer only delivers to the
+project team and a few emails per hour), it creates the invitation without email and returns `inviteLink` for
+the owner to share; set up custom SMTP in the Supabase Dashboard to send to any address. An existing,
+confirmed account gets no link: the person signs in and accepts the invitation in the app (RPC
+`accept_invitation`).
 
 ## Deploy (from `src/`)
 
@@ -22,6 +31,7 @@ npx supabase secrets set GEMINI_MODEL=gemini-3.5-flash-lite   # optional, this i
 npx supabase db push                                      # migration 4: expense notes in the AI context
 npx supabase functions deploy ask-assistant
 npx supabase functions deploy generate-stage-plan
+npx supabase functions deploy invite-crew
 ```
 
 Docker is not needed to deploy. Never commit the Gemini key.
