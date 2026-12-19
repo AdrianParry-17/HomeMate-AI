@@ -109,3 +109,52 @@ jobs:
         run: deno check */index.ts
       - name: Unit tests (mock AI, no network calls to Gemini)
         run: deno test
+
+  playwright:
+    name: Playwright PA5 C3 (four browser cases)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Start isolated Supabase and Seed C
+        working-directory: src
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes supabase@3.7.0 start -x studio,imgproxy,logflare,vector,realtime,storage-api,supavisor,postgres-meta >/tmp/homemate-start.log 2>&1 || { echo "::error::Supabase local could not start"; exit 1; }
+          for seed in seed_c seed_d; do
+            docker exec -i supabase_db_src psql -U postgres -d postgres -v ON_ERROR_STOP=1 < "supabase/seeds/variants/$seed.sql"
+          done
+          npx --yes supabase@3.7.0 status -o env > /tmp/homemate-local-env
+          api=$(sed -nE 's/^(API_URL|SUPABASE_URL|PROJECT_URL)="?([^"]*)"?$/\2/p' /tmp/homemate-local-env | head -n1)
+          key=$(sed -nE 's/^(ANON_KEY|PUBLISHABLE_KEY)="?([^"]*)"?$/\2/p' /tmp/homemate-local-env | head -n1)
+          case "$api" in http://127.0.0.1:54321|http://localhost:54321) ;; *) exit 1 ;; esac
+          test -n "$key"
+          password=$(node -e 'const s=require("fs").readFileSync("supabase/README.md","utf8");process.stdout.write(s.match(/Every test account uses the password `([^`]+)`/)[1])')
+          printf '::add-mask::%s\n' "$key" "$password"
+          printf 'EXPO_PUBLIC_SUPABASE_URL=%s\nEXPO_PUBLIC_SUPABASE_ANON_KEY=%s\nPA5_DEMO_PASSWORD=%s\n' "$api" "$key" "$password" >> "$GITHUB_ENV"
+      - name: Install Playwright
+        working-directory: src/homemate-ai-frontend
+        run: npm ci && npx playwright install --with-deps chromium
+      - name: Run PA5 C3 (no skips accepted)
+        working-directory: src/homemate-ai-frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx playwright test --grep 'TC-F01-0[45]|TC-F03-0[58]'
+          node -e 'const {stats}=require("./test-results/results.json"); if(stats.expected!==4||stats.skipped!==0||stats.unexpected!==0||stats.flaky!==0) {console.error("C3 requires four executed passes; blocked cases do not count.");process.exit(1)}'
+      - name: Upload HTML report without traces
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-pa5-c3
+          path: |
+            src/homemate-ai-frontend/playwright-report/
+            !src/homemate-ai-frontend/playwright-report/**/*.zip
+          if-no-files-found: warn
