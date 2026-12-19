@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -10,10 +11,9 @@ import {
   TextInput,
   View,
 } from "react-native";
-import {
-  AI_SCHEDULE_DISCLAIMER,
-  generateMockStageDraft,
-} from "../../services/mockAiSchedule";
+import { AiServiceError } from "../../services/aiAssistantService";
+import { generateStagePlanLive } from "../../services/liveAiService";
+import { AI_SCHEDULE_DISCLAIMER } from "../../services/mockAiSchedule";
 import { useAppStore } from "../../store/useAppStore";
 import { StageDraft } from "../../types/domain";
 import { getTodayHoChiMinhIso, parseFlexibleDateToIso } from "../../utils/dates";
@@ -39,6 +39,19 @@ export function AiStageDraftModal({ visible, onClose }: Props) {
   // Draft lives ONLY in component state until explicit confirmation (BR-08, AC-05)
   const [drafts, setDrafts] = useState<StageDraft[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [disclaimer, setDisclaimer] = useState(AI_SCHEDULE_DISCLAIMER);
+  const abortRef = useRef<AbortController | null>(null);
+
+  // Cancel a running request when the modal closes or unmounts.
+  useEffect(() => {
+    if (!visible) {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      setIsGenerating(false);
+    }
+    return () => abortRef.current?.abort();
+  }, [visible]);
 
   useEffect(() => {
     if (!visible || !currentProject) return;
@@ -55,12 +68,16 @@ export function AiStageDraftModal({ visible, onClose }: Props) {
   if (!currentProject) return null;
 
   const handleDiscardAndClose = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setIsGenerating(false);
     setDrafts([]);
     setErrorMsg(null);
     onClose();
   };
 
-  const handleGenerate = () => {
+  const handleGenerate = async () => {
+    if (isGenerating) return;
     setErrorMsg(null);
     const parsedStart = parseFlexibleDateToIso(startDate);
     if (!parsedStart) {
@@ -90,14 +107,39 @@ export function AiStageDraftModal({ visible, onClose }: Props) {
       return;
     }
 
-    const generated = generateMockStageDraft({
-      projectType,
-      floorCount: parsedFloors,
-      floorAreaM2: parsedArea,
-      startDate: parsedStart,
-      milestonesNote,
-    });
-    setDrafts(generated);
+    // UC-06: real AI draft from the generate-stage-plan Edge Function.
+    // Nothing is saved until "Confirm & Save" (ADR-003). 20 s limit (NFR-02).
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setIsGenerating(true);
+    try {
+      const result = await generateStagePlanLive(
+        currentProject.id,
+        {
+          projectType,
+          floorCount: parsedFloors,
+          floorAreaM2: parsedArea,
+          startDate: parsedStart,
+          milestonesNote: milestonesNote.trim() || undefined,
+        },
+        controller.signal
+      );
+      if (controller.signal.aborted) return;
+      setDrafts(result.drafts);
+      if (result.disclaimer) setDisclaimer(result.disclaimer);
+    } catch (err) {
+      if (controller.signal.aborted && !(err instanceof AiServiceError && err.code === "TIMEOUT")) return;
+      setErrorMsg(
+        err instanceof AiServiceError
+          ? `${err.message} You can retry, or add stages manually instead.`
+          : "The AI stage plan is unavailable right now. Retry, or add stages manually instead."
+      );
+    } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setIsGenerating(false);
+      }
+    }
   };
 
   const updateDraftField = (
@@ -281,12 +323,21 @@ export function AiStageDraftModal({ visible, onClose }: Props) {
                 </View>
 
                 <Pressable
-                  onPress={handleGenerate}
-                  className="py-2.5 px-4 rounded-xl bg-brand-blue flex-row items-center justify-center gap-1.5"
+                  onPress={() => void handleGenerate()}
+                  disabled={isGenerating}
+                  className={`py-2.5 px-4 rounded-xl flex-row items-center justify-center gap-1.5 ${
+                    isGenerating ? "bg-slate-400" : "bg-brand-blue"
+                  }`}
                 >
-                  <Ionicons name="sparkles-outline" size={15} color="#FFFFFF" />
+                  {isGenerating ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Ionicons name="sparkles-outline" size={15} color="#FFFFFF" />
+                  )}
                   <Text className="text-xs font-bold text-white">
-                    {drafts.length > 0
+                    {isGenerating
+                      ? "Generating draft (20s limit)..."
+                      : drafts.length > 0
                       ? "Regenerate AI Draft"
                       : "Generate AI Draft"}
                   </Text>
@@ -308,7 +359,7 @@ export function AiStageDraftModal({ visible, onClose }: Props) {
                         Unsaved AI Draft · Safety Disclaimer
                       </Text>
                       <Text className="text-[11px] text-amber-800 mt-0.5 leading-relaxed">
-                        {AI_SCHEDULE_DISCLAIMER}
+                        {disclaimer}
                       </Text>
                     </View>
                   </View>

@@ -4,6 +4,8 @@ export type MembershipStatus = "invited" | "active" | "declined" | "revoked";
 export type StageStatus = "not_started" | "in_progress" | "completed";
 export type ChatRole = "user" | "assistant";
 export type AiMockMode = "normal" | "slow_19s" | "timeout_21s" | "service_error";
+// "live" calls the real ask-assistant Edge Function; the others are local mocks for testing.
+export type AiResponseMode = "live" | AiMockMode;
 export type AiErrorCode =
   | "TIMEOUT"
   | "SERVICE_ERROR"

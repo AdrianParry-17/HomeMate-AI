@@ -1,18 +1,19 @@
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Pressable, Text, View } from "react-native";
-import { AiMockMode, SanitizedProjectContext } from "../../types/domain";
+import { AiResponseMode, SanitizedProjectContext } from "../../types/domain";
 import { formatVnd } from "../../utils/currency";
 
 interface Props {
   snapshot: SanitizedProjectContext;
-  mockMode: AiMockMode;
-  onChangeMockMode: (mode: AiMockMode) => void;
+  mockMode: AiResponseMode;
+  onChangeMockMode: (mode: AiResponseMode) => void;
   disabled?: boolean;
 }
 
-const MOCK_MODE_OPTIONS: Array<{ key: AiMockMode; label: string }> = [
-  { key: "normal", label: "Normal" },
+const MOCK_MODE_OPTIONS: Array<{ key: AiResponseMode; label: string }> = [
+  { key: "live", label: "Live AI" },
+  { key: "normal", label: "Mock: Normal" },
   { key: "slow_19s", label: "Delay 19s" },
   { key: "timeout_21s", label: "Timeout >20s" },
   { key: "service_error", label: "Service Error" },
@@ -98,7 +99,7 @@ export function ProjectSnapshotPanel({
       {/* Mock AI Simulation Selector (for verifying Loading / 19s / 20s Timeout / Fallback) */}
       <View className="pt-2.5 border-t border-slate-100 gap-2">
         <Text className="text-[10px] font-bold uppercase tracking-wider text-brand-textMuted">
-          Mock AI Response Mode
+          AI Response Mode (Live or test mocks)
         </Text>
         <View className="flex-row flex-wrap gap-1.5">
           {MOCK_MODE_OPTIONS.map((opt) => {
