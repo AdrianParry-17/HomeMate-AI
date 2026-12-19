@@ -39,9 +39,26 @@ class SupabaseAssistantStore implements AssistantStore {
   }
 
   async saveExchange(projectId: string, userId: string, question: string, answer: string): Promise<void> {
+    // One insert gives both rows the same now(), so the order of a question and
+    // its answer was undefined (in the chat screen and in recent_chat sent to
+    // the AI). The answer is stamped 1 ms after the question.
+    const askedAt = new Date();
+    const answeredAt = new Date(askedAt.getTime() + 1);
     const { error } = await this.db.from("ai_chat_messages").insert([
-      { project_id: projectId, user_id: userId, role: "user", content: question },
-      { project_id: projectId, user_id: userId, role: "assistant", content: answer },
+      {
+        project_id: projectId,
+        user_id: userId,
+        role: "user",
+        content: question,
+        created_at: askedAt.toISOString(),
+      },
+      {
+        project_id: projectId,
+        user_id: userId,
+        role: "assistant",
+        content: answer,
+        created_at: answeredAt.toISOString(),
+      },
     ]);
     // The answer is still returned to the owner; only the history is affected.
     if (error) console.error(`Could not save chat history: ${error.message}`);

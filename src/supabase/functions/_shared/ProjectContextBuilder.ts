@@ -19,7 +19,15 @@ export interface ProjectSnapshot {
     remaining_balance: number;
     total_allocated: number;
   } | null;
-  categories: { name: string; planned: number; spent: number; state: string }[];
+  categories: {
+    name: string;
+    planned: number;
+    spent: number;
+    state: string;
+    // Added by build(): computed in code so the AI never compares ratios itself.
+    remaining?: number;
+    used_percent?: number | null;
+  }[];
   stages: {
     order: number;
     name: string;
@@ -37,7 +45,13 @@ export interface ProjectSnapshot {
   labour_last_30_days: { worker: string; units: number; unit?: "days" | "hours"; estimated_wage: number }[];
   recent_chat: { role: "user" | "assistant"; content: string }[];
   // Added by build(): sums computed in code, so the AI never adds up numbers itself.
-  totals?: LabourTotals;
+  totals?: LabourTotals & CategoryTotals;
+}
+
+export interface CategoryTotals {
+  // Category with the highest share of its planned amount spent (null if none planned).
+  category_closest_to_limit: string | null;
+  categories_at_or_over_limit: string[];
 }
 
 export interface LabourTotals {
@@ -108,7 +122,14 @@ export class ProjectContextBuilder {
       ...this.snapshot,
       recent_chat: [...this.snapshot.recent_chat],
       recent_expenses: [...this.snapshot.recent_expenses],
-      totals: this.labourTotals(),
+      categories: this.snapshot.categories.map((c) => ({
+        ...c,
+        remaining: Number(c.planned) - Number(c.spent),
+        used_percent: Number(c.planned) > 0
+          ? Math.round((Number(c.spent) / Number(c.planned)) * 1000) / 10
+          : null,
+      })),
+      totals: { ...this.labourTotals(), ...this.categoryTotals() },
     };
     let json = JSON.stringify(s);
     while (estimateTokens(json) > this.maxTokens) {
@@ -139,6 +160,23 @@ export class ProjectContextBuilder {
       labour_last_30_days_days: sum("days"),
       labour_last_30_days_hours: sum("hours"),
       labour_last_30_days_workers: rows.length,
+    };
+  }
+
+  // The model picked the wrong "closest to limit" category in testing, so the
+  // comparison is done here.
+  private categoryTotals(): CategoryTotals {
+    const planned = this.snapshot.categories.filter((c) => Number(c.planned) > 0);
+    let best: { name: string; ratio: number } | null = null;
+    for (const c of planned) {
+      const ratio = Number(c.spent) / Number(c.planned);
+      if (!best || ratio > best.ratio) best = { name: c.name, ratio };
+    }
+    return {
+      category_closest_to_limit: best?.name ?? null,
+      categories_at_or_over_limit: planned.filter((c) => Number(c.spent) >= Number(c.planned)).map((c) =>
+        c.name
+      ),
     };
   }
 

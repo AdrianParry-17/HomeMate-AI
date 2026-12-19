@@ -64,5 +64,20 @@ Deno.test("labour totals are computed in code, not by the AI", () => {
     labour_last_30_days_days: 26.5,
     labour_last_30_days_hours: 208,
     labour_last_30_days_workers: 2,
+    category_closest_to_limit: "Materials",
+    categories_at_or_over_limit: [],
   });
+});
+
+Deno.test("category usage is computed in code, not by the AI", () => {
+  const snap = p3Snapshot();
+  snap.categories.push({ name: "Fees", planned: 0, spent: 5_000_000, state: "reached" });
+  snap.categories.push({ name: "Roof", planned: 10_000_000, spent: 12_000_000, state: "reached" });
+  const ctx = ProjectContextBuilder.fromSnapshot(snap).sanitize(sanitizer).build();
+  const materials = ctx.snapshot.categories.find((c) => c.name === "Materials");
+  assertEquals(materials?.used_percent, 68.8);
+  assertEquals(materials?.remaining, 187_500_000);
+  assertEquals(ctx.snapshot.categories.find((c) => c.name === "Fees")?.used_percent, null);
+  assertEquals(ctx.snapshot.totals?.category_closest_to_limit, "Roof");
+  assertEquals(ctx.snapshot.totals?.categories_at_or_over_limit, ["Roof"]);
 });
