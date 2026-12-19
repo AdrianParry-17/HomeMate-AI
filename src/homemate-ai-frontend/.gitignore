@@ -8,3 +8,6 @@ coverage/
 .env*.local
 npm-debug.*
 .DS_Store
+
+# Vercel CLI
+.vercel

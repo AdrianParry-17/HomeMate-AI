@@ -1,5 +1,5 @@
-import { Redirect, Slot, usePathname, useRouter } from "expo-router";
-import React, { useEffect } from "react";
+import { Redirect, Slot, usePathname } from "expo-router";
+import React from "react";
 import { AppShell } from "../../src/components/layout/AppShell";
 import { useAppStore } from "../../src/store/useAppStore";
 import { WorkspaceTab } from "../../src/types/domain";
@@ -15,15 +15,13 @@ const KNOWN_TABS: WorkspaceTab[] = [
 export default function ProtectedAppLayout() {
   const { currentUser, access } = useAppStore();
   const pathname = usePathname();
-  const router = useRouter();
 
-  // TC-ACC-01: Guard both declarative redirect and browser history/back navigation after sign out
-  useEffect(() => {
-    if (!currentUser) {
-      router.replace("/(auth)/login");
-    }
-  }, [currentUser, router]);
-
+  // TC-ACC-01: signed-out users go to the login screen, both when a protected
+  // URL is opened directly and after sign out or browser back (the layout
+  // re-renders when currentUser becomes null). Only <Redirect> is used: an
+  // imperative router.replace in an effect runs before the root navigator is
+  // mounted when a protected URL is the first page loaded, and the page stays
+  // blank ("Attempted to navigate before mounting the Root Layout").
   if (!currentUser) {
     return <Redirect href="/(auth)/login" />;
   }
