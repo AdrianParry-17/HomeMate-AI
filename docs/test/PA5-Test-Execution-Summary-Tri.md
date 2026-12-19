@@ -65,3 +65,15 @@
 ## Exit review
 
 Coverage incomplete; critical attendance and AI draft cases are not proven on main. Cannot assert zero open S1/S2 or sign-off for remaining S3 findings. Do not advance SCRUM-81/82 to Done on these results alone.
+
+## Separate F03 integration evidence (not rolled into main counts)
+
+Chrome desktop on `8c3aaa0` (main + F03 `f105390`, port 8082), using isolated Seed D:
+
+| Case | Integration result | Observed |
+|---|---|---|
+| TC-F03-05 | Pass | After browser reload, exactly one W1 Full Day row for 2026-12-18 (owner1; units 1.00). |
+| TC-F03-08 | Pass | The browser rejected tomorrow with a future-date message; the database had zero corresponding records. |
+| TC-F03-07 | Pass | Separate past day 2026-12-16 to avoid TC-F03-05 collision. Owner recorded Full Day, crew1 changed it to Half Day. Exactly one row; recorded_by crew1, captured rate 500,000 VND, 0.50 units, expected wage 250,000 VND. |
+
+[Draft PR #33](https://github.com/AdrianParry-17/HomeMate-AI/pull/33). No Jira ticket was transitioned to Done.

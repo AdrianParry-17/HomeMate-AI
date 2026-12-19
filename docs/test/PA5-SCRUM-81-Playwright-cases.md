@@ -19,3 +19,9 @@ Local integration build `8c3aaa0` is main plus F03 `f105390` on a **temporary lo
 4. The preflight authenticates through the real form. When Auth and the workspace read returned HTTP 200 but the page stayed on /login, the runner explicitly opened /dashboard using the authenticated session. These results do not verify automatic login redirection.
 
 **CI / exit criterion: NOT MET on main.** A separate PR job requires 4 executed passes, without skipped tests. The existing frontend, database and Edge jobs are unchanged. Do not claim a green CI run until GitHub reports it.
+
+### Separate local integration: main + F03
+
+Chrome executed **TC-F03-05 and TC-F03-08: 2 Pass**, on `8c3aaa0` (F03 head `f105390`), local Expo port 8082 and Seed D. After reload the past-date Full Day row appeared once in the UI and the database; tomorrow showed the future-date rejection and had zero rows. These passes do not remove the two Blocked results on main. The follow-up C4 regression TC-F03-07 also passed on this integration build.
+
+[Draft PR #33](https://github.com/AdrianParry-17/HomeMate-AI/pull/33). The PR does not merge F03 into main.
