@@ -43,6 +43,30 @@ interface ActionResult {
   info?: string;
 }
 
+// Result of the invite-crew Edge Function. When the email could not be sent,
+// inviteLink lets the owner share the invitation another way.
+export interface InviteResult extends ActionResult {
+  emailSent?: boolean;
+  existingAccount?: boolean;
+  inviteLink?: string;
+}
+
+// supabase.functions.invoke reports a non-2xx answer as a generic
+// FunctionsHttpError; the function's own { error: { message } } is in its context.
+async function functionErrorMessage(error: unknown, fallback: string): Promise<string> {
+  const context = (error as { context?: unknown } | null)?.context;
+  if (context instanceof Response) {
+    try {
+      const body = await context.json();
+      const message = body?.error?.message;
+      if (typeof message === "string" && message) return message;
+    } catch {
+      // not JSON: fall through to the generic message
+    }
+  }
+  return describeError(error, fallback);
+}
+
 interface CreateProjectInput {
   name: string;
   projectType: "new_build" | "renovation";
@@ -108,7 +132,7 @@ interface AppContextValue {
   markProjectCompleted: (projectId: string) => Promise<ActionResult>;
   deleteProject: (projectId: string) => Promise<ActionResult>;
 
-  inviteCrewLeader: (input: InviteCrewInput) => Promise<ActionResult>;
+  inviteCrewLeader: (input: InviteCrewInput) => Promise<InviteResult>;
   acceptInvitation: (membershipId: string) => Promise<ActionResult>;
   declineInvitation: (membershipId: string) => Promise<ActionResult>;
   updateMemberPermissions: (
@@ -627,7 +651,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Crew leaders and permissions
   // ===========================================================================
 
-  const inviteCrewLeader = async (input: InviteCrewInput): Promise<ActionResult> => {
+  const inviteCrewLeader = async (input: InviteCrewInput): Promise<InviteResult> => {
     if (!currentUser || !currentProject || !access.isOwner) {
       return { ok: false, error: "Only the project owner can invite crew leaders." };
     }
@@ -651,22 +675,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     // Creating or looking up another user's account needs the service role key,
     // so invitations go through the invite-crew Edge Function.
-    return write(
-      "Could not send the invitation. The invite-crew service may not be deployed yet.",
-      async () =>
-        supabase.functions.invoke("invite-crew", {
-          body: {
-            project_id: currentProject.id,
-            email,
-            full_name: input.invitedName.trim() || undefined,
-            can_record_attendance: input.canRecordAttendance,
-            can_update_assigned_stages: input.canUpdateAssignedStages,
-            stage_ids: input.canUpdateAssignedStages ? input.assignedStageIds : [],
-            redirect_to: authRedirectUrl(),
-          },
-        }),
-      `Invitation sent to ${email} (Pending Acceptance).`
-    );
+    const fallback = "Could not send the invitation.";
+    try {
+      const { data, error } = await supabase.functions.invoke("invite-crew", {
+        body: {
+          project_id: currentProject.id,
+          email,
+          full_name: input.invitedName.trim() || undefined,
+          can_record_attendance: input.canRecordAttendance,
+          can_update_assigned_stages: input.canUpdateAssignedStages,
+          stage_ids: input.canUpdateAssignedStages ? input.assignedStageIds : [],
+          redirect_to: authRedirectUrl(),
+        },
+      });
+      if (error) return { ok: false, error: await functionErrorMessage(error, fallback) };
+      const result = (data ?? {}) as { emailSent?: boolean; existingAccount?: boolean; inviteLink?: string };
+      await refresh();
+      const info = result.emailSent
+        ? `Invitation email sent to ${email} (Pending Acceptance).`
+        : result.existingAccount
+          ? `${email} already has an account and will see the invitation after signing in (Pending Acceptance).`
+          : `Invitation created for ${email}, but the email could not be sent. Share the invitation link with them (Pending Acceptance).`;
+      return {
+        ok: true,
+        info,
+        emailSent: Boolean(result.emailSent),
+        existingAccount: Boolean(result.existingAccount),
+        inviteLink: result.inviteLink,
+      };
+    } catch (err) {
+      return { ok: false, error: describeError(err, fallback) };
+    }
   };
 
   const acceptInvitation = async (membershipId: string): Promise<ActionResult> => {

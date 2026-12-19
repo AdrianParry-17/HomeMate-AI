@@ -52,14 +52,19 @@ export function InviteCrewModal({ visible, onClose }: Props) {
     );
   };
 
-  const openGmailCompose = (recipientEmail: string, recipientName: string) => {
+  // Used only when the invitation email was not sent by Supabase: the owner
+  // sends the invitation (with the set-up link for a new account) themselves.
+  const openGmailCompose = (recipientEmail: string, recipientName: string, inviteLink?: string) => {
     const greetingName = recipientName.trim() || "Crew Leader";
     const ownerName = currentUser?.fullName || "Household Owner";
     const subject = encodeURIComponent(
       `[HomeMate AI] Project Invitation: ${currentProject.name}`
     );
+    const howToJoin = inviteLink
+      ? `Open this link to set up your account and join the project:\n${inviteLink}`
+      : `Please sign in with ${recipientEmail} to accept or decline this invitation.`;
     const body = encodeURIComponent(
-      `Hello ${greetingName},\n\n${ownerName} has invited you to join "${currentProject.name}" as a Crew Leader on HomeMate AI.\n\nPlease sign in with ${recipientEmail} to accept or decline this invitation.\n\nBest regards,\nHomeMate AI`
+      `Hello ${greetingName},\n\n${ownerName} has invited you to join "${currentProject.name}" as a Crew Leader on HomeMate AI.\n\n${howToJoin}\n\nBest regards,\nHomeMate AI`
     );
 
     const gmailWebUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
@@ -96,7 +101,7 @@ export function InviteCrewModal({ visible, onClose }: Props) {
       return;
     }
 
-    openGmailCompose(targetEmail, targetName);
+    if (!res.emailSent) openGmailCompose(targetEmail, targetName, res.inviteLink);
     setInfoMsg(res.info ?? `Invitation sent to ${targetEmail}.`);
     setInvitedEmail("");
     setInvitedName("");
