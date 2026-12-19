@@ -8,3 +8,8 @@ coverage/
 .env*.local
 npm-debug.*
 .DS_Store
+
+playwright-report/
+test-results/
+playwright/.auth/
+.env.test
