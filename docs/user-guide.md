@@ -24,7 +24,9 @@ This guide explains how **Household Owners** and **Crew Leaders** use HomeMate A
 - **Invite Crew Leaders:** Click **Invite Crew Leader** in the sidebar, enter the invitee's email, and independently toggle:
   - **Record Worker Attendance**
   - **Update Assigned Stages** (select one or more construction stages)
+  - Click **Send Invitation**. HomeMate AI emails the invitation when it can. If the email cannot be sent, a Gmail draft opens with an invitation link for you to send; if the person already has an account, they simply sign in.
 - **Crew Leader Acceptance:** When an invited Crew Leader signs in, an invitation banner appears at the top of the workspace with **Accept Invitation** and **Decline** buttons.
+- **Revoke Access:** In **Crew Leaders & Permissions**, revoke a crew leader to remove their access; invite them again to restore it.
 
 ---
 
@@ -88,8 +90,9 @@ This guide explains how **Household Owners** and **Crew Leaders** use HomeMate A
 
 ## 6. Worker Attendance (`SCR-05`)
 
-- Owners manage worker profiles (daily or hourly rates, optional 10-digit Vietnamese phone numbers, soft deactivation).
-- Owners and Crew Leaders with **Record Worker Attendance** permission can record attendance for today or past dates (`Full Day`, `Half Day`, `Absent`, or `Hours` up to 24). Future dates are blocked.
+- **Workers tab (Owner):** add and edit worker profiles (trade, daily or hourly rate, optional 10-digit Vietnamese phone number) and deactivate workers who leave; their past attendance is kept. A rate change applies only to attendance recorded afterwards.
+- **Daily attendance tab (Owner and Crew Leaders with Record Worker Attendance):** pick today or a past date, choose `Full day`, `Half day` or `Absent` (daily workers) or enter hours from 0.01 to 24 (hourly workers), then click **Save attendance**. **Mark all full day** fills every daily worker. Future dates are blocked, and saving again for the same date corrects the record.
+- **Wages tab (Owner):** choose a period and click **Show** to see estimated wages per worker and for the project, calculated with the rate saved on each record.
 - Crew Leaders never see worker phone numbers, wage rates, or wage totals.
 
 ---
