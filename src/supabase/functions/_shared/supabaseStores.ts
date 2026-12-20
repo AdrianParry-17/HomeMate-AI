@@ -4,7 +4,9 @@ import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { AppError } from "./errors.ts";
 import { AssistantContext, AssistantStore, StagePlanContext, StagePlanStore } from "./stores.ts";
 
-async function clientForRequest(req: Request): Promise<{ db: SupabaseClient; userId: string }> {
+export async function clientForRequest(
+  req: Request,
+): Promise<{ db: SupabaseClient; userId: string; email: string }> {
   const authHeader = req.headers.get("Authorization") ?? "";
   const token = authHeader.replace(/^Bearer\s+/i, "");
   if (!token) throw new AppError("UNAUTHORIZED", "Please sign in again.");
@@ -19,7 +21,7 @@ async function clientForRequest(req: Request): Promise<{ db: SupabaseClient; use
   });
   const { data, error } = await db.auth.getUser(token);
   if (error || !data.user) throw new AppError("UNAUTHORIZED", "Please sign in again.");
-  return { db, userId: data.user.id };
+  return { db, userId: data.user.id, email: data.user.email ?? "" };
 }
 
 function rpcError(message: string): AppError {
