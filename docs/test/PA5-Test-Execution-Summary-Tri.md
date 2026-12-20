@@ -9,8 +9,8 @@
 | Stage planning | 12 | 1 | 0 | 7 | 4 |
 | AI assistant | 12 | 0 | 0 | 12 | 0 |
 | Non-functional | 10 | 0 | 0 | 4 | 6 |
-| Regression | 5 | 4 | 0 | 0 | 1 |
-| Total | 39 | 5 | 0 | 23 | 11 |
+| Regression | 5 | 5 | 0 | 0 | 0 |
+| Total | 39 | 6 | 0 | 23 | 10 |
 
 | Case | Isolated result | Actual evidence or missing prerequisite |
 |---|---|---|
@@ -42,7 +42,7 @@
 | TC-NFR-02 | Not run | Production web bundle scan not yet recorded. |
 | TC-NFR-03 | Blocked | Full network flow including invite and AI could not be exercised on this setup; no raw HAR shared. |
 | TC-NFR-04 | Blocked | Partial history check: 27 remote refs, 102 commits, zero shape matches for Google AI or Supabase secret keys; 3 commits mention service_role and still require classification. Only .env.example tracked on current main. |
-| TC-NFR-05 | Not run | Owner 360px probe started; full run timed out at Schedule navigation, without establishing horizontal overflow. Required long-stage fixture was not verified. |
+| TC-NFR-05 | Not run | Partial local smoke: all four pages were 360 px wide at a 360 px viewport after using the current assistant title. The P3 / long-stage fixtures and full action sequence were not exercised. |
 | TC-NFR-06 | Not run | Worker Attendance is on main after PR #32. Full Crew Leader journey has not been replayed on the integrated build. |
 | TC-NFR-07 | Not run | VND three-expense rounding fixture not exercised. |
 | TC-NFR-08 | Not run | Large VND budget and balance fixture not exercised. |
@@ -51,7 +51,7 @@
 | TC-F01-04 | Pass | Real Chrome: +4,750,000 VND once after reload; Dashboard/Tracker match. |
 | TC-F01-05 | Pass | Real Chrome: rejected negative quantity, unchanged history count and total. |
 | TC-F03-05 | Pass | Included in PR #33 CI on 9969279: valid past-date Full Day record persists after reload. |
-| TC-F03-07 | Not run | Not included in PR CI on 9969279. A separate temporary integration passed; see below. |
+| TC-F03-07 | Pass | Chrome local on c601bd5 with Seed D: Owner Full Day replaced by Crew Half Day, one record, captured rate 500,000 VND and 0.50 units. Not part of the four-case CI job. |
 | TC-F03-08 | Pass | Included in PR #33 CI on 9969279: tomorrow rejected and no corresponding record created. |
 
 ## Evidence and known blockers
@@ -64,7 +64,7 @@
 
 ## Exit review
 
-Coverage remains incomplete: two attendance regressions passed in isolated CI, but the full crew, AI and performance journeys remain unverified. No claim of zero open S1/S2 or signed-off S3 findings. Do not move SCRUM-82 to Done on this evidence.
+Coverage remains incomplete: all five regression cases have isolated browser evidence, but the full crew, AI and performance journeys remain unverified. No claim of zero open S1/S2 or signed-off S3 findings. Do not move SCRUM-82 to Done on this evidence.
 
 ## Separate F03 integration evidence (not rolled into main counts)
 
@@ -87,3 +87,9 @@ Chrome desktop on `8c3aaa0` (main + F03 `f105390`, port 8082), using isolated Se
 | AI cases and P3 dashboard timing | Blocked on Vercel | No approved seeded project verified. No AI requests sent and no authenticated timings collected. |
 
 The team [release notes](https://github.com/AdrianParry-17/HomeMate-AI/blob/4782883/docs/release-notes.md) identify the public Vercel app. The exact deployed commit was not verified in this smoke check.
+
+## Local replay — 20 Dec 2026, Asia/Ho_Chi_Minh
+
+On c601bd5, local Chrome with the existing isolated Supabase fixtures, the combined suite produced six passes: TC-F01-04/05, TC-F03-05/07/08, and TC-F02-09. No cases were skipped. The seventh automation stopped at the stale /AI Assistant/ selector: the page was rendered under the title AI Construction Assistant. This is a test-harness mismatch, not an observed product failure.
+
+A separate read-only Chrome measurement with that title confirmed document width = viewport width = 360 px on Dashboard, Expenses, Schedule and Assistant. That confirms no page-level horizontal overflow in the checked screens, not all of TC-NFR-05. No real-Gemini trial or hosted test was part of this local replay.

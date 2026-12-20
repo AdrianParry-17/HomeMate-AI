@@ -29,3 +29,7 @@ Chrome executed TC-F03-05, TC-F03-08 and TC-F03-07 on the temporary F03 integrat
 ## Vercel retest — 20 Dec 2026
 
 The [deployed site](https://homemateai.vercel.app) opened the HomeMate AI sign-in form. In the signed-out browser, opening /dashboard returned to /login and rendered the sign-in form. This was a read-only smoke check, not a pass for account setup, role permissions or the four C3 cases. TC-F01-04/05 and TC-F03-05/08 remain **Blocked on Vercel** until the team identifies an authorized hosted QA account/project with the expected seed data. No local fixture credentials were tried and no hosted test records were created.
+
+## Local replay — 20 Dec 2026, Asia/Ho_Chi_Minh
+
+Chrome on c601bd5 (local Expo and isolated Supabase, no Vercel writes): all four C3 tests passed again, with no skips. The separate C4 regression TC-F03-07 also passed; it is not counted in the CI four-case gate. TC-F02-09 passed in the combined local run. The responsive probe's original title selector failed; see the C4 report for the separate smoke measurement and remaining NFR prerequisites.
