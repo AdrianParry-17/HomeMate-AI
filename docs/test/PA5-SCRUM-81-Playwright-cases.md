@@ -28,7 +28,16 @@ Chrome executed TC-F03-05, TC-F03-08 and TC-F03-07 on the temporary F03 integrat
 
 ## Vercel retest — 20 Dec 2026
 
-The [deployed site](https://homemateai.vercel.app) opened the HomeMate AI sign-in form. In the signed-out browser, opening /dashboard returned to /login and rendered the sign-in form. This was a read-only smoke check, not a pass for account setup, role permissions or the four C3 cases. TC-F01-04/05 and TC-F03-05/08 remain **Blocked on Vercel** until the team identifies an authorized hosted QA account/project with the expected seed data. No local fixture credentials were tried and no hosted test records were created.
+On the [deployed site](https://homemateai.vercel.app), the browser was already signed in as the demo Owner A. P1 had an empty expense list and no active workers. P3 had active workers and 100 expenses. These are hosted observations, not the Playwright CI gate.
+
+| ID | Vercel status | Result |
+|---|---|---|
+| TC-F01-04 | Pass | Saved one tagged 50 × 95,000 VND row on P1. Dashboard and Expense Tracker showed 4,750,000 VND; the row remained after reload. Removed only the tagged QA row and verified the total returned to 0. |
+| TC-F01-05 | Pass | With a selected category the form rejected quantity −1. After reload the attempted QA row was absent and spent stayed 0. |
+| TC-F03-05 | Blocked | P1 displayed no active workers. The exact Seed D worker/date and a safe teardown for a hosted attendance write were unavailable. No attendance row was created. |
+| TC-F03-08 | Partial | Vercel P1 and P3 rejected tomorrow; on P3 with active workers the date reset to today without saving. Exact P1 Seed D worker and the separate DB absence assertion were unavailable. |
+
+**Vercel: 2 Pass, 1 Partial, 1 Blocked.** The hosted run did not overwrite existing attendance or create a test record that could not be cleaned up. The signed-out smoke check separately confirmed that direct dashboard navigation returns to sign-in.
 
 ## Local replay — 20 Dec 2026, Asia/Ho_Chi_Minh
 
@@ -58,4 +67,4 @@ Original screenshots from HomeMate on the Windows QA machine at localhost:8081 (
 
 ## Expanded CI coverage
 
-The previous verified run on ee7732c covered four C3 cases. The updated workflow also selects TC-F03-07 (the C4 attendance upsert regression), requiring five executed passes and zero skips, failures or flakes. See the individual Actions run before claiming the expanded gate passed. C3 still consists of the original four cases. The full C4 follow-up and screenshots are in the [39-case execution report](PA5-Test-Execution-Summary-Tri.md).
+The previous verified run on ee7732c covered four C3 cases. The updated workflow also selects TC-F03-07 (the C4 attendance upsert regression), requiring five executed passes and zero skips, failures or flakes. The [verified expanded CI run](https://github.com/AdrianParry-17/HomeMate-AI/actions/runs/50628538642) passed all five cases at fa7d268: four C3 cases plus the separate C4 attendance regression, with zero skips. C3 still consists of the original four cases. The full C4 follow-up and screenshots are in the [39-case execution report](PA5-Test-Execution-Summary-Tri.md).
