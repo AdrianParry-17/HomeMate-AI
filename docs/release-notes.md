@@ -13,7 +13,8 @@ First integrated release of **HomeMate AI** combining the Expo React Native (Web
 ### What's New
 
 #### Account & Project Access Control
-- Email/password sign-up, verification, sign-in, password reset request, and sign-out backed by Supabase Auth (`app/(auth)/login.tsx`).
+- Email/password sign-up, verification, sign-in, password reset, and sign-out backed by Supabase Auth (`app/(auth)/login.tsx`).
+- **Set-password screen (`app/set-password.tsx`, FR-02):** a password reset link or a crew invitation link signs the user in and opens this screen to choose a password (minimum 8 characters, entered twice) before the workspace; an expired or used link shows a message on the sign-in screen.
 - Active project limit enforcement (maximum **2 active projects** per Household Owner via database trigger and frontend validation).
 - Project switcher, project creation modal, and granular permission toggles (`can_record_attendance`, `can_update_assigned_stages`, and per-stage assignments).
 - **Crew Leader invitations (`invite-crew` Edge Function, UC-02):** the owner invites by email; the function checks project ownership and stages, sends a Supabase Auth invitation, and creates the `invited` membership with its stage assignments. If the email cannot be sent, the owner gets an invitation link to share (Gmail draft). An existing account accepts the invitation from the banner after signing in (`accept_invitation`).
@@ -53,7 +54,6 @@ First integrated release of **HomeMate AI** combining the Expo React Native (Web
 ---
 
 ### Known Limitations & Pending Items
-- **Password reset (FR-02, SCRUM-90):** the reset email is requested, but the app has no screen yet to set the new password after opening the link. The same screen is needed for a new crew leader who opens an invitation link.
 - **Crew permissions (SCRUM-92):** stage assignments of an existing crew leader cannot be changed in the modal (revoke and invite again instead), and **Decline** only hides the invitation on that device.
 - **Invitation email:** without custom SMTP, Supabase only emails the project team, so invitations usually go through the shared link.
 - **Project selection:** reloading the page selects the first project again; use the in-app menu to move between screens.
