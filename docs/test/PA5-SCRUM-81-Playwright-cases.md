@@ -33,3 +33,25 @@ The [deployed site](https://homemateai.vercel.app) opened the HomeMate AI sign-i
 ## Local replay — 20 Dec 2026, Asia/Ho_Chi_Minh
 
 Chrome on c601bd5 (local Expo and isolated Supabase, no Vercel writes): all four C3 tests passed again, with no skips. The separate C4 regression TC-F03-07 also passed; it is not counted in the CI four-case gate. TC-F02-09 passed in the combined local run. The responsive probe's original title selector failed; see the C4 report for the separate smoke measurement and remaining NFR prerequisites.
+
+### Screenshot evidence — local Chrome, 20 Dec 2026
+
+Original screenshots from HomeMate on the Windows QA machine at localhost:8081 (app code from 7dbb02a), using isolated Supabase and synthetic seed data. The screenshot replay passed all six exercised functional cases; these images are **not from Vercel**.
+
+**TC-F01-04.** After reloading Expense Tracker, the saved QA expense appears once (50 × 95,000 VND). The dashboard independently shows 4,750,000 VND spent. The temporary expense was removed after capture.
+
+![TC-F01-04 — expense persists after reload](evidence/2026-12-20-home-mate-local/TC-F01-04-expense-after-reload.png)
+
+![TC-F01-04 — dashboard shows 4,750,000 VND](evidence/2026-12-20-home-mate-local/TC-F01-04-dashboard-total.png)
+
+**TC-F01-05.** The form rejects quantity −1; the replay separately checked that the history and total did not change.
+
+![TC-F01-05 — invalid quantity is rejected](evidence/2026-12-20-home-mate-local/TC-F01-05-invalid-quantity.png)
+
+**TC-F03-05.** The Full Day record is still marked saved after reloading the selected past date. A separate read verified that exactly one row was stored.
+
+![TC-F03-05 — Full Day remains saved after reload](evidence/2026-12-20-home-mate-local/TC-F03-05-full-day-after-reload.png)
+
+**TC-F03-08.** Entering tomorrow displays the future-date validation message and restores the valid date. A separate read found no record for tomorrow.
+
+![TC-F03-08 — future date rejected](evidence/2026-12-20-home-mate-local/TC-F03-08-future-date-rejected.png)

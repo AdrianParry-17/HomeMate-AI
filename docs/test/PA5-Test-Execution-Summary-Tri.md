@@ -93,3 +93,17 @@ The team [release notes](https://github.com/AdrianParry-17/HomeMate-AI/blob/4782
 On c601bd5, local Chrome with the existing isolated Supabase fixtures, the combined suite produced six passes: TC-F01-04/05, TC-F03-05/07/08, and TC-F02-09. No cases were skipped. The seventh automation stopped at the stale /AI Assistant/ selector: the page was rendered under the title AI Construction Assistant. This is a test-harness mismatch, not an observed product failure.
 
 A separate read-only Chrome measurement with that title confirmed document width = viewport width = 360 px on Dashboard, Expenses, Schedule and Assistant. That confirms no page-level horizontal overflow in the checked screens, not all of TC-NFR-05. No real-Gemini trial or hosted test was part of this local replay.
+
+### Screenshot evidence — local Chrome, 20 Dec 2026
+
+These are original local browser captures using the repository's synthetic seed data. See the [C3 report](PA5-SCRUM-81-Playwright-cases.md#screenshot-evidence--local-chrome-20-dec-2026) for the four C3 regression cases. No screenshot is presented as evidence for a case that was blocked or not run.
+
+**TC-F02-09.** The form rejects a 121-character name. The valid 120-character and one-character stage names are both present after reload. Both test stages were removed afterward.
+
+![TC-F02-09 — 121-character name rejected](evidence/2026-12-20-home-mate-local/TC-F02-09-121-character-rejected.png)
+
+![TC-F02-09 — two valid stage names after reload](evidence/2026-12-20-home-mate-local/TC-F02-09-valid-stages-after-reload.png)
+
+**TC-F03-07.** After Crew Leader changed Full Day to Half Day, the refreshed Owner view shows Half Day saved and an estimated 250,000 VND. The separate database-backed assertion verified that only one record remained, with 0.50 units and a captured rate of 500,000 VND.
+
+![TC-F03-07 — Half Day saved, estimated 250,000 VND](evidence/2026-12-20-home-mate-local/TC-F03-07-half-day-saved.png)
