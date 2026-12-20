@@ -31,7 +31,7 @@ export class MockAIProvider implements AIProvider {
       throw new AIUnavailableError("The AI did not answer within 20 seconds. Please retry.", "TIMEOUT");
     }
     if (this.failure === "unavailable") {
-      throw new AIUnavailableError("The AI service is temporarily unavailable (HTTP 503).");
+      throw new AIUnavailableError("The AI service is temporarily unavailable. Please retry in a moment.");
     }
   }
 }

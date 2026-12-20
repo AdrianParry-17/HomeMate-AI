@@ -17,7 +17,7 @@ import { AI_SCHEDULE_DISCLAIMER } from "../../services/mockAiSchedule";
 import { useAppStore } from "../../store/useAppStore";
 import { StageDraft } from "../../types/domain";
 import { getTodayHoChiMinhIso, parseFlexibleDateToIso } from "../../utils/dates";
-import { STAGE_NAME_MAX } from "../../utils/stageRules";
+import { STAGE_NAME_MAX, validateStageFields } from "../../utils/stageRules";
 
 interface Props {
   visible: boolean;
@@ -174,7 +174,20 @@ export function AiStageDraftModal({ visible, onClose }: Props) {
     );
   };
 
+  // TC-F02-07: each draft row is checked while the owner edits it, with the
+  // same rules as the save (name length, valid dates, BR-07 end >= start).
+  const draftErrors = drafts.map((d) => {
+    const check = validateStageFields({
+      name: d.name,
+      plannedStartDate: d.plannedStartDate,
+      plannedEndDate: d.plannedEndDate,
+    });
+    return check.ok ? null : check.error;
+  });
+  const invalidDraftCount = draftErrors.filter(Boolean).length;
+
   const handleConfirmSave = async () => {
+    if (invalidDraftCount > 0) return;
     setErrorMsg(null);
     const res = await confirmStageDraft(drafts, saveMode);
     if (!res.ok) {
@@ -412,7 +425,9 @@ export function AiStageDraftModal({ visible, onClose }: Props) {
                   {drafts.map((item, idx) => (
                     <View
                       key={item.tempId}
-                      className="p-3.5 rounded-xl border border-brand-border bg-white gap-2.5"
+                      className={`p-3.5 rounded-xl border bg-white gap-2.5 ${
+                        draftErrors[idx] ? "border-red-300" : "border-brand-border"
+                      }`}
                     >
                       <View className="flex-row items-center justify-between gap-2">
                         <Text className="text-xs font-bold text-brand-blue">
@@ -516,6 +531,12 @@ export function AiStageDraftModal({ visible, onClose }: Props) {
                         </View>
                       </View>
 
+                      {draftErrors[idx] && (
+                        <Text className="text-[11px] font-semibold text-red-600">
+                          {draftErrors[idx]}
+                        </Text>
+                      )}
+
                       {/* H9: Reference key tasks shown during review only */}
                       {item.keyTasks.length > 0 && (
                         <View className="bg-slate-50 rounded-lg p-2.5 border border-slate-200/70">
@@ -540,7 +561,12 @@ export function AiStageDraftModal({ visible, onClose }: Props) {
           </ScrollView>
 
           {/* Footer */}
-          <View className="px-4 sm:px-6 py-4 border-t border-brand-border bg-slate-50 flex-row justify-end gap-2.5">
+          <View className="px-4 sm:px-6 py-4 border-t border-brand-border bg-slate-50 flex-row items-center justify-end gap-2.5">
+            {invalidDraftCount > 0 && (
+              <Text className="flex-1 text-[11px] font-semibold text-red-600">
+                Fix {invalidDraftCount} stage{invalidDraftCount > 1 ? "s" : ""} before saving.
+              </Text>
+            )}
             <Pressable
               onPress={handleDiscardAndClose}
               className="px-4 py-2.5 rounded-xl border border-brand-border bg-white"
@@ -553,7 +579,10 @@ export function AiStageDraftModal({ visible, onClose }: Props) {
             {drafts.length > 0 && (
               <Pressable
                 onPress={handleConfirmSave}
-                className="px-5 py-2.5 rounded-xl bg-brand-blue"
+                disabled={invalidDraftCount > 0}
+                className={`px-5 py-2.5 rounded-xl bg-brand-blue ${
+                  invalidDraftCount > 0 ? "opacity-50" : ""
+                }`}
               >
                 <Text className="text-xs font-bold text-white">
                   Confirm & Save

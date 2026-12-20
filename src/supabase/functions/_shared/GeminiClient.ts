@@ -88,11 +88,12 @@ export class GeminiClient implements AIProvider {
       return new AIUnavailableError("The AI quota is used up for now. Please retry in a minute.");
     }
     if (status >= 500) {
-      return new AIUnavailableError(`The AI service is temporarily unavailable (HTTP ${status}).`);
+      console.error(`Gemini HTTP ${status}`);
+      return new AIUnavailableError("The AI service is temporarily unavailable. Please retry in a moment.");
     }
     // 400 / 401 / 403 / 404: wrong key, wrong model name or a bad request. This
     // is a configuration problem, so log the provider's message for the team.
     console.error(`Gemini HTTP ${status}: ${body.slice(0, 500)}`);
-    return new AIUnavailableError(`The AI service rejected the request (HTTP ${status}).`);
+    return new AIUnavailableError("The AI service could not handle this request. Please retry later.");
   }
 }

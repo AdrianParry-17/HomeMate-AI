@@ -1,0 +1,4 @@
+# Local env files may hold keys; only the .env.example templates are committed (TC-NFR-04).
+.env
+.env.*
+!.env.example

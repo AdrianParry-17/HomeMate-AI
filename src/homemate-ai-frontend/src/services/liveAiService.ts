@@ -40,7 +40,10 @@ async function callFunction<T>(name: string, body: unknown, signal: AbortSignal)
   const json = (await res.json().catch(() => ({}))) as T & ServerError;
   if (res.ok) return json;
 
-  const message = json.error?.message ?? json.message ?? `AI service error (HTTP ${res.status}).`;
+  // TC-F04-08: users see a plain message without HTTP status codes, also when an
+  // older Edge Function version still puts "(HTTP 503)" in its message.
+  const serverMessage = (json.error?.message ?? json.message ?? "").replace(/\s*\(HTTP \d{3}\)/g, "").trim();
+  const message = serverMessage || "The AI service is not available right now. Please retry.";
   const code = json.error?.code;
   if (res.status === 401 || res.status === 403 || code === "UNAUTHORIZED" || code === "FORBIDDEN") {
     throw new AiServiceError("UNAUTHORIZED", message);

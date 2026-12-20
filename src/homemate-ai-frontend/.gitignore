@@ -5,7 +5,8 @@ web-build/
 coverage/
 *.tsbuildinfo
 .env
-.env*.local
+.env.*
+!.env.example
 npm-debug.*
 .DS_Store
 
