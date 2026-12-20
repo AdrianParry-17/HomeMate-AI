@@ -13,7 +13,7 @@ const KNOWN_TABS: WorkspaceTab[] = [
 ];
 
 export default function ProtectedAppLayout() {
-  const { currentUser, access } = useAppStore();
+  const { currentUser, access, passwordSetupReason } = useAppStore();
   const pathname = usePathname();
 
   // TC-ACC-01: signed-out users go to the login screen, both when a protected
@@ -24,6 +24,11 @@ export default function ProtectedAppLayout() {
   // blank ("Attempted to navigate before mounting the Root Layout").
   if (!currentUser) {
     return <Redirect href="/(auth)/login" />;
+  }
+
+  // FR-02: a reset or invitation link signed the user in; a password comes first.
+  if (passwordSetupReason) {
+    return <Redirect href="/set-password" />;
   }
 
   // BR-03: Block direct URL access to unauthorized tabs for Crew Leaders

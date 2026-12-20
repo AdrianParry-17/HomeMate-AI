@@ -10,8 +10,15 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { initialAuthLinkError } from "../../src/lib/supabase";
 import { useAppStore } from "../../src/store/useAppStore";
 import { AccountRolePreference } from "../../src/types/domain";
+
+// An email link (password reset or invitation) that is expired or already used
+// comes back with an error instead of a session (TC-ACC-05 step 5).
+const LINK_ERROR_MESSAGE = initialAuthLinkError
+  ? "This link is invalid or has expired. Request a new password reset link, or ask the project owner to send the invitation again."
+  : null;
 
 type AuthMode = "signin" | "signup" | "forgot";
 
@@ -24,9 +31,7 @@ export default function AuthScreen() {
   const [fullName, setFullName] = useState("");
   const [identifier, setIdentifier] = useState("owner1@test.local");
   const [password, setPassword] = useState("Test@12345");
-  const [newPassword, setNewPassword] = useState("");
-
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(LINK_ERROR_MESSAGE);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
 
@@ -58,7 +63,6 @@ export default function AuthScreen() {
     setErrorMsg(null);
     setInfoMsg(null);
     setUnverifiedEmail(null);
-    setNewPassword("");
 
     if (next === "signup") {
       setFullName("");
@@ -103,14 +107,17 @@ export default function AuthScreen() {
     }
 
     if (mode === "forgot") {
-      const res = await resetPassword(identifier, newPassword);
+      // FR-02: only the email is needed here; the new password is set on the
+      // screen that opens from the emailed link (app/set-password.tsx).
+      const res = await resetPassword(identifier);
       if (!res.ok) {
         setErrorMsg(res.error ?? "Password reset failed.");
         return;
       }
-      setInfoMsg(res.info ?? "Password reset successfully.");
-      setPassword(newPassword);
-      setNewPassword("");
+      setInfoMsg(
+        `${res.info ?? "A password reset link has been sent."} Open the link in the email to choose a new password.`
+      );
+      setPassword("");
       setMode("signin");
     }
   };
@@ -354,21 +361,9 @@ export default function AuthScreen() {
                   )}
                 </View>
               ) : (
-                <View>
-                  <Text className="text-[11px] font-bold tracking-wider text-brand-textMuted uppercase mb-1.5">
-                    NEW PASSWORD
-                  </Text>
-                  <TextInput
-                    ref={passwordRef}
-                    value={newPassword}
-                    onChangeText={setNewPassword}
-                    secureTextEntry
-                    returnKeyType="done"
-                    onSubmitEditing={handleSubmit}
-                    placeholder="Minimum 8 characters"
-                    className="w-full px-3.5 py-3 rounded-lg border border-brand-border bg-slate-50 text-sm text-brand-textDark"
-                  />
-                </View>
+                <Text className="text-xs text-brand-textMuted leading-relaxed">
+                  Enter your registered email. We will send a link; open it to choose a new password.
+                </Text>
               )}
 
               <Pressable
