@@ -2,6 +2,9 @@
 module.exports = {
   content: ["./app/**/*.{js,jsx,ts,tsx}", "./src/**/*.{js,jsx,ts,tsx}"],
   presets: [require("nativewind/preset")],
+  // The app is light-only (app.json userInterfaceStyle). With the default "media"
+  // mode NativeWind on web throws "Cannot manually set color scheme" (TC-NFR-09).
+  darkMode: "class",
   theme: {
     extend: {
       fontFamily: {

@@ -71,7 +71,7 @@ export class MockAiAssistantAdapter implements AiAssistantAdapter {
       await waitWithAbort(350, signal);
       throw new AiServiceError(
         "SERVICE_ERROR",
-        "AI service is temporarily unavailable (simulated 503/429). Please retry."
+        "The AI service is temporarily unavailable. Please retry."
       );
     }
 
@@ -227,7 +227,7 @@ export function createHttpAiAssistantAdapter(config: {
       if (!res.ok) {
         throw new AiServiceError(
           "SERVICE_ERROR",
-          `AI service error (HTTP ${res.status}). Please retry.`
+          "The AI service is not available right now. Please retry."
         );
       }
 
