@@ -6,11 +6,13 @@ Team **T08** (*Không mười điểm thì bị cười*) — Introduction to So
 
 HomeMate AI helps Household Owners plan budgets, track material and labour expenses, schedule construction stages, monitor worker attendance, and consult a project-scoped AI Construction Assistant—while enforcing strict role-based data isolation so Crew Leaders only see the schedules and attendance workflows assigned to them.
 
+**Live app:** <https://homemateai.vercel.app> (web build from `main`, deployed on Vercel; see [ADR-010](docs/design/adr/ADR-010-expo-web-on-vercel.md)). Known limitations of this release are listed in [docs/release-notes.md](docs/release-notes.md).
+
 ---
 
 ## Key Features
 
-- **Account & Role-Based Access Control (FR-01 – FR-04):** Email/password authentication via Supabase Auth, email verification, password reset, active project limit (up to 2 active projects per owner), Crew Leader invitations, and database-enforced Row-Level Security (RLS).
+- **Account & Role-Based Access Control (FR-01 – FR-04):** Email/password authentication via Supabase Auth, email verification, password reset, active project limit (up to 2 active projects per owner), Crew Leader invitations through the `invite-crew` Edge Function, and database-enforced Row-Level Security (RLS).
 - **F01 — Budget & Expense Tracking (FR-05 – FR-12):**
   - Project total planned budget and customizable categories (`Rough Construction`, `Finishing`, `Labour`, `Contingency`, plus owner-added categories) in whole VND (`bigint`).
   - Over-allocation warning when category totals exceed the project budget.
@@ -19,7 +21,7 @@ HomeMate AI helps Household Owners plan budgets, track material and labour expen
   - Expense history filtering by keyword, category, construction stage, and inclusive date range.
 - **F02 — Construction Stage Planning & Progress (FR-13 – FR-16):** Manual stage CRUD, stage reordering, status workflow (`Not Started` → `In Progress` → `Completed`), and AI-assisted draft stage plans requiring explicit owner confirmation before saving.
 - **F03 — Worker Profiles & Attendance (FR-17 – FR-20):** Daily and hourly worker profiles, rate-snapshot preservation on attendance records, soft deactivation, and attendance-only access for permitted Crew Leaders without exposing wages or phone numbers.
-- **F04 — AI Construction Assistant (FR-21 – FR-22):** Context-aware Q&A scoped to the active project via Supabase Edge Functions (`ask-assistant`, `generate-stage-plan`), PII sanitization, 20s timeout handling with retry fallback, and persistent safety disclaimers.
+- **F04 — AI Construction Assistant (FR-21 – FR-23):** Context-aware Q&A scoped to the active project via Supabase Edge Functions (`ask-assistant`, `generate-stage-plan`), PII sanitization, 20s timeout handling with retry fallback, and persistent safety disclaimers.
 
 ---
 
@@ -90,7 +92,7 @@ supabase db reset
 
 To load optional P1 test seed variants (`seed_b`, `seed_c`, `seed_d`, `seed_p1_materials`), see [src/supabase/README.md](src/supabase/README.md).
 
-### 3. AI Edge Functions (`src/supabase/functions/`)
+### 3. Edge Functions (`src/supabase/functions/`)
 
 Configure secrets and deploy (from `src/`):
 
@@ -100,9 +102,14 @@ npx supabase secrets set GEMINI_MODEL=gemini-3.5-flash-lite
 npx supabase db push
 npx supabase functions deploy ask-assistant
 npx supabase functions deploy generate-stage-plan
+npx supabase functions deploy invite-crew
 ```
 
-See [src/supabase/functions/README.md](src/supabase/functions/README.md) for API contracts and mock test details.
+See [src/supabase/functions/README.md](src/supabase/functions/README.md) for API contracts and mock test details. Invitation emails to any address need custom SMTP in the Supabase Dashboard; without it, `invite-crew` returns an invitation link that the owner shares.
+
+### 4. Web deployment (Vercel)
+
+Import the repository in Vercel with **Root Directory** `src/homemate-ai-frontend` and **Framework Preset** `Other`; `vercel.json` sets the build (`expo export --platform web` into `dist`) and the rewrite to `index.html`. Add `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` as environment variables. In Supabase **Authentication → URL Configuration**, set the Site URL to the Vercel URL and add `https://<app>.vercel.app/**` to the redirect URLs so email links open the deployed app.
 
 ---
 
@@ -155,5 +162,5 @@ Pull requests are verified automatically by [`.github/workflows/pr-checks.yml`](
 - [User Guide](docs/user-guide.md) — Step-by-step instructions for Household Owners and Crew Leaders.
 - [Release Notes](docs/release-notes.md) — PA5 release summary, feature scope, and known items.
 - [Supabase Setup & Seeds](src/supabase/README.md) — Local database setup and seed variants.
-- [Edge Functions Guide](src/supabase/functions/README.md) — AI assistant & stage planning function details.
+- [Edge Functions Guide](src/supabase/functions/README.md) — AI assistant, stage planning and crew invitation function details.
 - [Test Documentation](docs/test/HomeMate_T08_PA4C_Test_Cases_Access_F01_F03.docx) — Access, Budget/Expense, and Attendance test cases.
