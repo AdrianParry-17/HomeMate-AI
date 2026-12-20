@@ -7,7 +7,7 @@ import React, {
   useState,
 } from "react";
 import { ActivityIndicator, Platform, Text, View } from "react-native";
-import { isSupabaseConfigured, supabase } from "../lib/supabase";
+import { initialAuthLinkType, isSupabaseConfigured, supabase } from "../lib/supabase";
 import { describeError, loadWorkspace } from "../services/projectRepository";
 import {
   AccountRolePreference,
@@ -27,6 +27,7 @@ import {
   validateExpenseInput,
 } from "../utils/budgetMetrics";
 import { formatVnd } from "../utils/currency";
+import { validateNewPassword } from "../utils/password";
 import { resolveProjectAccess } from "../utils/permissions";
 import {
   canTransitionStageStatus,
@@ -36,6 +37,8 @@ import {
 
 // BR-01 & AC-02: Each Household Owner can manage at most 2 active projects simultaneously
 export const MAX_ACTIVE_PROJECTS = 2;
+
+export type PasswordSetupReason = "recovery" | "invite";
 
 interface ActionResult {
   ok: boolean;
@@ -124,7 +127,11 @@ interface AppContextValue {
     role: AccountRolePreference;
   }) => Promise<ActionResult & { pendingVerificationEmail?: string }>;
   verifyEmail: (email: string) => Promise<ActionResult>;
-  resetPassword: (email: string, newPassword: string) => Promise<ActionResult>;
+  resetPassword: (email: string) => Promise<ActionResult>;
+  // Set when the app was opened from a password reset or crew invitation link:
+  // the user is signed in by the link and must choose a password first.
+  passwordSetupReason: PasswordSetupReason | null;
+  updatePassword: (password: string, confirmPassword: string) => Promise<ActionResult>;
   signOut: () => Promise<void>;
 
   selectProject: (projectId: string) => ActionResult;
@@ -221,6 +228,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [memberships, setMemberships] = useState<ProjectMember[]>([]);
   const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
   const [dismissedInvitationIds, setDismissedInvitationIds] = useState<string[]>([]);
+  const [passwordSetupReason, setPasswordSetupReason] = useState<PasswordSetupReason | null>(
+    initialAuthLinkType === "recovery" || initialAuthLinkType === "invite" ? initialAuthLinkType : null
+  );
   const [chatMessagesByProject, setChatMessagesByProject] = useState<
     Record<string, AiChatMessage[]>
   >({});
@@ -274,7 +284,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      // FR-02: opened from a password reset link; ask for the new password.
+      if (event === "PASSWORD_RECOVERY") setPasswordSetupReason("recovery");
       if (event === "SIGNED_OUT" || !session) {
+        setPasswordSetupReason(null);
         setSessionUser(null);
         clearWorkspace();
       } else {
@@ -496,9 +509,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   };
 
-  // Sends a password reset link. The new password is chosen on the page the
-  // link opens, so newPassword is not used here.
-  const resetPassword = async (email: string, _newPassword: string): Promise<ActionResult> => {
+  // FR-02 step 1: email a reset link. The new password is chosen on the
+  // set-password screen after the link signs the user in (updatePassword).
+  const resetPassword = async (email: string): Promise<ActionResult> => {
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail) {
       return { ok: false, error: "Please enter your registered email address." };
@@ -518,7 +531,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   };
 
+  // FR-02 step 2 (and a new crew leader's first password): the reset or
+  // invitation link has already signed the user in.
+  const updatePassword = async (password: string, confirmPassword: string): Promise<ActionResult> => {
+    const invalid = validateNewPassword(password, confirmPassword);
+    if (invalid) return { ok: false, error: invalid };
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) {
+      return { ok: false, error: "This link has expired. Request a new password reset link from the sign-in screen." };
+    }
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) {
+      const message = error.message.toLowerCase();
+      if (message.includes("different from the old")) {
+        return { ok: false, error: "Choose a password that is different from your current one." };
+      }
+      return { ok: false, error: describeError(error, "Could not save the new password.") };
+    }
+    setPasswordSetupReason(null);
+    return { ok: true, info: "Your password has been saved." };
+  };
+
   const signOut = async () => {
+    setPasswordSetupReason(null);
     await supabase.auth.signOut();
     setSessionUser(null);
     clearWorkspace();
@@ -1345,6 +1380,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         signUp,
         verifyEmail,
         resetPassword,
+        passwordSetupReason,
+        updatePassword,
         signOut,
         selectProject,
         createProject,
