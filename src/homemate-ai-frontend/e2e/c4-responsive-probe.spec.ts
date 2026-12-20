@@ -9,7 +9,7 @@ test("TC-NFR-05 owner workflow fits 360px viewport", async ({ page }, info) => {
     ["/dashboard", /ACTUAL SPENT/i],
     ["/expenses", /^Add Expense$/],
     ["/schedule", /^Add New Stage$/],
-    ["/assistant", /AI Assistant/i],
+    ["/assistant", /^AI Construction Assistant$/],
   ] as const;
   for (const [path, target] of screens) {
     await page.goto(path);

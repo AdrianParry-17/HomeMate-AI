@@ -55,3 +55,7 @@ Original screenshots from HomeMate on the Windows QA machine at localhost:8081 (
 **TC-F03-08.** Entering tomorrow displays the future-date validation message and restores the valid date. A separate read found no record for tomorrow.
 
 ![TC-F03-08 — future date rejected](evidence/2026-12-20-home-mate-local/TC-F03-08-future-date-rejected.png)
+
+## Expanded CI coverage
+
+The previous verified run on ee7732c covered four C3 cases. The updated workflow also selects TC-F03-07 (the C4 attendance upsert regression), requiring five executed passes and zero skips, failures or flakes. See the individual Actions run before claiming the expanded gate passed. C3 still consists of the original four cases. The full C4 follow-up and screenshots are in the [39-case execution report](PA5-Test-Execution-Summary-Tri.md).
