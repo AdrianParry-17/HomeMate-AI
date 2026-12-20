@@ -42,11 +42,11 @@ Target: [HomeMate AI on Vercel](https://homemateai.vercel.app), signed-in demo O
 | TC-NFR-08 | Not run | Did not replace the hosted budget with the large-value fixture. |
 | TC-NFR-09 | Partial | Desktop Chrome exercised sign-in session, expense entry, stage transition and attendance validation. No Edge replay or complete console capture for this hosted run. |
 | TC-NFR-10 | Blocked | No authorized Android device or emulator was available for the touch-only workflow. |
-| TC-F01-04 | Pass | Saved one tagged 50 × 95,000 VND row on P1. Dashboard and Expense Tracker showed 4,750,000 VND; the row remained after reload. Removed only the tagged QA row and verified the total returned to 0. |
-| TC-F01-05 | Pass | With a selected category the form rejected quantity −1. After reload the attempted QA row was absent and spent stayed 0. |
-| TC-F03-05 | Blocked | P1 displayed no active workers. The exact Seed D worker/date and a safe teardown for a hosted attendance write were unavailable. No attendance row was created. |
+| TC-F01-04 | Pass | [C3 hosted evidence](PA5-SCRUM-81-Playwright-cases.md#c3-results-by-environment) |
+| TC-F01-05 | Pass | [C3 hosted evidence](PA5-SCRUM-81-Playwright-cases.md#c3-results-by-environment) |
+| TC-F03-05 | Blocked | [C3 hosted evidence](PA5-SCRUM-81-Playwright-cases.md#c3-results-by-environment) |
 | TC-F03-07 | Blocked | The owner-to-Crew-Leader upsert needs an authorized Crew Leader session and the attendance fixture. |
-| TC-F03-08 | Partial | Vercel P1 and P3 rejected tomorrow; on P3 with active workers the date reset to today without saving. Exact P1 Seed D worker and the separate DB absence assertion were unavailable. |
+| TC-F03-08 | Partial | [C3 hosted evidence](PA5-SCRUM-81-Playwright-cases.md#c3-results-by-environment) |
 
 **Test data cleanup.** The tagged QA expense and both temporary stages were removed. Expense totals and the schedule returned to their starting state. Test questions were left in demo chat history; no existing messages were bulk-deleted. No hosted attendance records were written and no invitations were sent.
 
@@ -96,16 +96,16 @@ Target: [HomeMate AI on Vercel](https://homemateai.vercel.app), signed-in demo O
 | TC-NFR-08 | Pass | 3,000,000,000 VND budget/allocation; spent 1,234,567,891; balance 1,765,432,109; Materials Normal (41.2%). Chrome and DB matched; seed budget restored. | [Screenshot](evidence/2026-12-20-home-mate-c4/TC-NFR-08-large-precision-dashboard.png) |
 | TC-NFR-09 | Fail | Chrome 159.0.8154.110 and Edge 159.0.4402.55 compatibility replay. Both browsers completed sign-in, expense entry, stage transition and Full Day attendance. Both logged the same Expo color-mode console error, failing the zero-errors criterion. | [Screenshot](evidence/2026-12-20-home-mate-c4/TC-NFR-09-chrome-attendance.png) |
 | TC-NFR-10 | Blocked | Android emulator/ADB unavailable on Windows and no connected Android QA device. Desktop viewport emulation does not substitute for the touch-only journey. | — |
-| TC-F01-04 | Pass | One 50 × 95,000 VND expense persisted after reload; dashboard and tracker both increased by 4,750,000 VND. Removed test row. | [Screenshot](evidence/2026-12-20-home-mate-c4/../2026-12-20-home-mate-local/TC-F01-04-expense-after-reload.png) |
-| TC-F01-05 | Pass | Rejected negative quantity; count and totals unchanged after reload. | [Screenshot](evidence/2026-12-20-home-mate-c4/../2026-12-20-home-mate-local/TC-F01-05-invalid-quantity.png) |
-| TC-F03-05 | Pass | Past Full Day persisted and exactly one test record existed after reload. | [Screenshot](evidence/2026-12-20-home-mate-c4/../2026-12-20-home-mate-local/TC-F03-05-full-day-after-reload.png) |
+| TC-F01-04 | Pass | [C3 local / CI evidence](PA5-SCRUM-81-Playwright-cases.md#c3-results-by-environment). | [C3 screenshots](PA5-SCRUM-81-Playwright-cases.md#local-screenshots) |
+| TC-F01-05 | Pass | [C3 local / CI evidence](PA5-SCRUM-81-Playwright-cases.md#c3-results-by-environment). | [C3 screenshots](PA5-SCRUM-81-Playwright-cases.md#local-screenshots) |
+| TC-F03-05 | Pass | [C3 local / CI evidence](PA5-SCRUM-81-Playwright-cases.md#c3-results-by-environment). | [C3 screenshots](PA5-SCRUM-81-Playwright-cases.md#local-screenshots) |
 | TC-F03-07 | Pass | Crew Half Day replaced Owner Full Day; exactly one DB row, 0.50 units, captured rate 500,000 VND, estimated 250,000 VND. | [Screenshot](evidence/2026-12-20-home-mate-c4/../2026-12-20-home-mate-local/TC-F03-07-half-day-saved.png) |
-| TC-F03-08 | Pass | Tomorrow rejected; no future-date row stored. | [Screenshot](evidence/2026-12-20-home-mate-c4/../2026-12-20-home-mate-local/TC-F03-08-future-date-rejected.png) |
+| TC-F03-08 | Pass | [C3 local / CI evidence](PA5-SCRUM-81-Playwright-cases.md#c3-results-by-environment). | [C3 screenshots](PA5-SCRUM-81-Playwright-cases.md#local-screenshots) |
 
 ## Defects and contract mismatches
 
 - **TC-F02-07 — field validation timing.** The invalid draft stays open after Confirm, identifies draft stage #3 and saves zero rows. No field-level error was shown before Confirm. The underlying atomicity check passed.
-- **TC-F04-05 / TC-F04-06 — test-plan contract differs from implementation.** Local output was Q5/A5–Q7/A7, not Q2/A2–Q7/A7; the draft spec explicitly asks the PA3 author to confirm the definition of a turn. Text input rejects 8,000 characters, although PA4C lists that as valid. The storage cap of 8,000 is not the input limit of 2,000.
+- **TC-F04-05 / TC-F04-06 — test-plan contract differs from implementation.** Confirm the definition of a turn with the PA3 author. The storage cap of 8,000 characters is not the 2,000-character input limit. Observed results are in the matrix above.
 - **TC-F04-08 — technical status in a user-facing message.** Real UI with the mapped Edge error body displayed HTTP 503; there was a Retry action and no business-row change. This was reproduced with intercepted local responses, not a production incident.
 - **TC-NFR-09 — console diagnostics.** The four journeys completed in Chrome and Edge, but both logged `Cannot manually set color scheme` as an error. The test requires no console errors. This is not a crash or loss of attendance.
 - **TC-NFR-04 — ignore rules.** Missing ignore coverage for example env paths and harmless literal occurrences are distinct from exposing a secret. The scan did not find a matching credential shape. No secret values, credentials, raw HAR or traces are published.
@@ -113,18 +113,9 @@ Target: [HomeMate AI on Vercel](https://homemateai.vercel.app), signed-in demo O
 
 ## Real screenshots
 
-Original Chrome/Edge screenshots, where available, are linked per case. They show the app running on **localhost** with synthetic data. In the two AI suites the browser was fed mocked Edge responses or used the built-in UI mock; the screenshots are real UI evidence, not real Gemini answers or Vercel evidence.
+Original screenshots are linked once in the matching local matrix rows. They show the app running on **localhost** with synthetic data. In the two AI suites the browser was fed mocked Edge responses or used the built-in UI mock; the screenshots are real UI evidence, not real Gemini answers or Vercel evidence.
 
-**TC-F02-02:** the screenshot shows the saved schedule; all five stage rows were independently checked in the database.
 
-![TC-F02-02: five stored stages, all Not Started](evidence/2026-12-20-home-mate-c4/TC-F02-02-confirmed-five-stages.png)
 
-**TC-F04-06:** the form visibly rejects 8,000 characters against the PA4C boundary.
-
-![TC-F04-06: maximum 2,000 displayed](evidence/2026-12-20-home-mate-c4/TC-F04-06-8000-rejected-contract-mismatch.png)
-
-**TC-NFR-08:** the actual dashboard preserves exact large VND totals.
-
-![TC-NFR-08: 3 billion budget and exact spend/balance](evidence/2026-12-20-home-mate-c4/TC-NFR-08-large-precision-dashboard.png)
 
 [Earlier C4 snapshot with Vercel signed-out smoke](https://github.com/AdrianParry-17/HomeMate-AI/blob/ee7732c5457cbed66fe83ef8db1c4c87caca99e4/docs/test/PA5-Test-Execution-Summary-Tri.md). To close the remaining hosted cases, confirm a team-approved seeded Vercel QA workspace with suitable accounts and a real provider; use a controlled recipient for the invite scenario and an actual Android device or emulator for the touch test. Do not mark SCRUM-82 Done on partial evidence.
