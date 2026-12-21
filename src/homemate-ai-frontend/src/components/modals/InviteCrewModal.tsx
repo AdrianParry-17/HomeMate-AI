@@ -58,19 +58,16 @@ export function InviteCrewModal({ visible, onClose }: Props) {
     );
   };
 
-  // Used only when the invitation email was not sent by Supabase: the owner
-  // sends the invitation (with the set-up link for a new account) themselves.
-  const openGmailCompose = (recipientEmail: string, recipientName: string, inviteLink?: string) => {
+  // Used only when Supabase could not send the invitation email to a new account:
+  // the owner sends the set-up link themselves.
+  const openGmailCompose = (recipientEmail: string, recipientName: string, inviteLink: string) => {
     const greetingName = recipientName.trim() || "Crew Leader";
     const ownerName = currentUser?.fullName || "Household Owner";
     const subject = encodeURIComponent(
       `[HomeMate AI] Project Invitation: ${currentProject.name}`
     );
-    const howToJoin = inviteLink
-      ? `Open this link to set up your account and join the project:\n${inviteLink}`
-      : `Please sign in with ${recipientEmail} to accept or decline this invitation.`;
     const body = encodeURIComponent(
-      `Hello ${greetingName},\n\n${ownerName} has invited you to join "${currentProject.name}" as a Crew Leader on HomeMate AI.\n\n${howToJoin}\n\nBest regards,\nHomeMate AI`
+      `Hello ${greetingName},\n\n${ownerName} has invited you to join "${currentProject.name}" as a Crew Leader on HomeMate AI.\n\nOpen this link to set up your account and join the project:\n${inviteLink}\n\nBest regards,\nHomeMate AI`
     );
 
     const gmailWebUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
@@ -107,7 +104,10 @@ export function InviteCrewModal({ visible, onClose }: Props) {
       return;
     }
 
-    if (!res.emailSent) openGmailCompose(targetEmail, targetName, res.inviteLink);
+    // An existing account gets no link: the person signs in and sees the invitation.
+    if (!res.emailSent && res.inviteLink) {
+      openGmailCompose(targetEmail, targetName, res.inviteLink);
+    }
     setInfoMsg(res.info ?? `Invitation sent to ${targetEmail}.`);
     setInvitedEmail("");
     setInvitedName("");
