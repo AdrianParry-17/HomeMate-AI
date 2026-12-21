@@ -208,6 +208,47 @@ function isValidIsoDate(dateStr: string): boolean {
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const DECLINED_INVITES_STORAGE_PREFIX = "homemate_declined_invitations_v1_";
+
+function loadDeclinedInvitationIds(userId: string): string[] {
+  if (
+    Platform.OS !== "web" ||
+    typeof window === "undefined" ||
+    !window.localStorage
+  ) {
+    return [];
+  }
+  try {
+    const raw = window.localStorage.getItem(
+      `${DECLINED_INVITES_STORAGE_PREFIX}${userId}`
+    );
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveDeclinedInvitationIds(userId: string, ids: string[]): void {
+  if (
+    Platform.OS !== "web" ||
+    typeof window === "undefined" ||
+    !window.localStorage
+  ) {
+    return;
+  }
+  try {
+    window.localStorage.setItem(
+      `${DECLINED_INVITES_STORAGE_PREFIX}${userId}`,
+      JSON.stringify(ids)
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 // Where Supabase sends the user back after e-mail links (verification, reset).
 function authRedirectUrl(): string | undefined {
@@ -252,6 +293,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setUsers(data.users);
       setProjects(data.projects);
       setMemberships(data.memberships);
+      setDismissedInvitationIds(loadDeclinedInvitationIds(user.id));
       return data;
     },
     []
@@ -749,16 +791,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const res = await write("Could not accept the invitation.", async () =>
       supabase.rpc("accept_invitation", { p_project_id: invite.projectId })
     );
-    if (res.ok) setCurrentProjectId(invite.projectId);
+    if (res.ok) {
+      const nextDismissed = dismissedInvitationIds.filter((id) => id !== membershipId);
+      if (nextDismissed.length !== dismissedInvitationIds.length) {
+        setDismissedInvitationIds(nextDismissed);
+        if (currentUser) saveDeclinedInvitationIds(currentUser.id, nextDismissed);
+      }
+      setCurrentProjectId(invite.projectId);
+    }
     return res;
   };
 
   // The schema has no "declined" status and crew leaders cannot delete their own
-  // membership row, so a declined invitation is only hidden on this device.
+  // membership row, so a declined invitation is persisted per user on this device.
   const declineInvitation = async (membershipId: string): Promise<ActionResult> => {
     const invite = memberships.find((m) => m.id === membershipId);
     if (!invite) return { ok: false, error: "Invitation not found." };
-    setDismissedInvitationIds((prev) => [...prev, membershipId]);
+    const next = Array.from(new Set([...dismissedInvitationIds, membershipId]));
+    setDismissedInvitationIds(next);
+    if (currentUser) {
+      saveDeclinedInvitationIds(currentUser.id, next);
+    }
     return { ok: true, info: "Invitation hidden. Ask the owner to remove it." };
   };
 

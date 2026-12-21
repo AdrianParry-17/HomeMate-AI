@@ -12,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { useAppStore } from "../../store/useAppStore";
+import { ProjectMember } from "../../types/domain";
 
 interface Props {
   visible: boolean;
@@ -33,10 +34,15 @@ export function InviteCrewModal({ visible, onClose }: Props) {
   const [canAttendance, setCanAttendance] = useState(true);
   const [canStages, setCanStages] = useState(false);
   const [selectedStageIds, setSelectedStageIds] = useState<string[]>([]);
+  const [updatingMemberId, setUpdatingMemberId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   if (!currentProject) return null;
+
+  const sortedStages = [...currentProject.stages].sort(
+    (a, b) => a.sequenceOrder - b.sequenceOrder
+  );
 
   const handleClose = () => {
     setErrorMsg(null);
@@ -106,6 +112,71 @@ export function InviteCrewModal({ visible, onClose }: Props) {
     setInvitedEmail("");
     setInvitedName("");
     setSelectedStageIds([]);
+  };
+
+  const handleToggleMemberAttendance = async (member: ProjectMember) => {
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setUpdatingMemberId(member.id);
+    const res = await updateMemberPermissions(member.id, {
+      canRecordAttendance: !member.canRecordAttendance,
+      canUpdateAssignedStages: member.canUpdateAssignedStages,
+      assignedStageIds: member.assignedStageIds,
+    });
+    setUpdatingMemberId(null);
+    if (!res.ok) {
+      setErrorMsg(res.error ?? "Failed to update permissions.");
+    }
+  };
+
+  const handleToggleMemberStages = async (member: ProjectMember) => {
+    setErrorMsg(null);
+    setInfoMsg(null);
+    const nextCanStages = !member.canUpdateAssignedStages;
+    setUpdatingMemberId(member.id);
+    const res = await updateMemberPermissions(member.id, {
+      canRecordAttendance: member.canRecordAttendance,
+      canUpdateAssignedStages: nextCanStages,
+      assignedStageIds: nextCanStages ? member.assignedStageIds : [],
+    });
+    setUpdatingMemberId(null);
+    if (!res.ok) {
+      setErrorMsg(res.error ?? "Failed to update permissions.");
+    }
+  };
+
+  const handleToggleMemberStageAssignment = async (
+    member: ProjectMember,
+    stageId: string
+  ) => {
+    setErrorMsg(null);
+    setInfoMsg(null);
+    const alreadyAssigned = member.assignedStageIds.includes(stageId);
+    const nextStageIds = alreadyAssigned
+      ? member.assignedStageIds.filter((id) => id !== stageId)
+      : [...member.assignedStageIds, stageId];
+
+    setUpdatingMemberId(member.id);
+    const res = await updateMemberPermissions(member.id, {
+      canRecordAttendance: member.canRecordAttendance,
+      canUpdateAssignedStages: member.canUpdateAssignedStages,
+      assignedStageIds: nextStageIds,
+    });
+    setUpdatingMemberId(null);
+    if (!res.ok) {
+      setErrorMsg(res.error ?? "Failed to update assigned stages.");
+    }
+  };
+
+  const handleRevokeMember = async (memberId: string) => {
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setUpdatingMemberId(memberId);
+    const res = await revokeMember(memberId);
+    setUpdatingMemberId(null);
+    if (!res.ok) {
+      setErrorMsg(res.error ?? "Failed to revoke crew leader access.");
+    }
   };
 
   return (
@@ -227,13 +298,13 @@ export function InviteCrewModal({ visible, onClose }: Props) {
                   </View>
                 </View>
 
-                {canStages && currentProject.stages.length > 0 && (
+                {canStages && sortedStages.length > 0 && (
                   <View className="pt-1">
                     <Text className="text-[11px] font-bold text-brand-textMuted mb-1.5">
                       ASSIGNED STAGES:
                     </Text>
                     <View className="flex-row flex-wrap gap-1.5">
-                      {currentProject.stages.map((st) => {
+                      {sortedStages.map((st) => {
                         const active = selectedStageIds.includes(st.id);
                         return (
                           <Pressable
@@ -284,6 +355,7 @@ export function InviteCrewModal({ visible, onClose }: Props) {
                   currentProjectMembers.map((member) => {
                     const isAccepted = member.status === "active";
                     const isDeclined = member.status === "declined";
+                    const isUpdating = updatingMemberId === member.id;
 
                     const badgeContainerClass = isAccepted
                       ? "bg-emerald-50 border-emerald-200"
@@ -332,20 +404,15 @@ export function InviteCrewModal({ visible, onClose }: Props) {
                           {!isDeclined ? (
                             <View className="flex-row gap-1.5">
                               <Pressable
+                                disabled={isUpdating}
                                 onPress={() =>
-                                  updateMemberPermissions(member.id, {
-                                    canRecordAttendance:
-                                      !member.canRecordAttendance,
-                                    canUpdateAssignedStages:
-                                      member.canUpdateAssignedStages,
-                                    assignedStageIds: member.assignedStageIds,
-                                  })
+                                  handleToggleMemberAttendance(member)
                                 }
                                 className={`px-2 py-1 rounded border ${
                                   member.canRecordAttendance
                                     ? "bg-blue-50 border-blue-200"
                                     : "bg-slate-100 border-slate-200"
-                                }`}
+                                } ${isUpdating ? "opacity-60" : ""}`}
                               >
                                 <Text
                                   className={`text-[10px] font-bold ${
@@ -360,20 +427,13 @@ export function InviteCrewModal({ visible, onClose }: Props) {
                               </Pressable>
 
                               <Pressable
-                                onPress={() =>
-                                  updateMemberPermissions(member.id, {
-                                    canRecordAttendance:
-                                      member.canRecordAttendance,
-                                    canUpdateAssignedStages:
-                                      !member.canUpdateAssignedStages,
-                                    assignedStageIds: member.assignedStageIds,
-                                  })
-                                }
+                                disabled={isUpdating}
+                                onPress={() => handleToggleMemberStages(member)}
                                 className={`px-2 py-1 rounded border ${
                                   member.canUpdateAssignedStages
                                     ? "bg-blue-50 border-blue-200"
                                     : "bg-slate-100 border-slate-200"
-                                }`}
+                                } ${isUpdating ? "opacity-60" : ""}`}
                               >
                                 <Text
                                   className={`text-[10px] font-bold ${
@@ -394,14 +454,66 @@ export function InviteCrewModal({ visible, onClose }: Props) {
                           )}
 
                           <Pressable
-                            onPress={() => revokeMember(member.id)}
-                            className="px-2.5 py-1 rounded bg-red-50 border border-red-200"
+                            disabled={isUpdating}
+                            onPress={() => handleRevokeMember(member.id)}
+                            className={`px-2.5 py-1 rounded bg-red-50 border border-red-200 ${
+                              isUpdating ? "opacity-60" : ""
+                            }`}
                           >
                             <Text className="text-[10px] font-bold text-red-700">
                               Revoke
                             </Text>
                           </Pressable>
                         </View>
+
+                        {!isDeclined &&
+                          member.canUpdateAssignedStages &&
+                          sortedStages.length > 0 && (
+                            <View className="pt-2 border-t border-slate-100">
+                              <Text className="text-[10px] font-bold text-brand-textMuted mb-1.5">
+                                ASSIGNED STAGES:
+                              </Text>
+                              <View className="flex-row flex-wrap gap-1.5">
+                                {sortedStages.map((st) => {
+                                  const assigned =
+                                    member.assignedStageIds.includes(st.id);
+                                  return (
+                                    <Pressable
+                                      key={st.id}
+                                      disabled={isUpdating}
+                                      onPress={() =>
+                                        handleToggleMemberStageAssignment(
+                                          member,
+                                          st.id
+                                        )
+                                      }
+                                      className={`px-2 py-1 rounded-lg border ${
+                                        assigned
+                                          ? "bg-brand-blueLight border-brand-blue"
+                                          : "bg-white border-brand-border"
+                                      } ${isUpdating ? "opacity-60" : ""}`}
+                                    >
+                                      <Text
+                                        className={`text-[10px] font-semibold ${
+                                          assigned
+                                            ? "text-brand-blue"
+                                            : "text-brand-textSecondary"
+                                        }`}
+                                      >
+                                        {st.name}
+                                      </Text>
+                                    </Pressable>
+                                  );
+                                })}
+                              </View>
+                              {member.assignedStageIds.length === 0 && (
+                                <Text className="text-[10px] text-amber-700 mt-1">
+                                  No stages assigned yet — tap stage(s) above to
+                                  assign.
+                                </Text>
+                              )}
+                            </View>
+                          )}
                       </View>
                     );
                   })
