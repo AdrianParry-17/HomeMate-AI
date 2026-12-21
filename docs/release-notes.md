@@ -16,7 +16,7 @@ First integrated release of **HomeMate AI** combining the Expo React Native (Web
 - Email/password sign-up, verification, sign-in, password reset, and sign-out backed by Supabase Auth (`app/(auth)/login.tsx`).
 - **Set-password screen (`app/set-password.tsx`, FR-02):** a password reset link or a crew invitation link signs the user in and opens this screen to choose a password (minimum 8 characters, entered twice) before the workspace; an expired or used link shows a message on the sign-in screen.
 - Active project limit enforcement (maximum **2 active projects** per Household Owner via database trigger and frontend validation).
-- Project switcher, project creation modal, and granular permission toggles (`can_record_attendance`, `can_update_assigned_stages`, and per-stage assignments).
+- Project switcher, project creation modal, and granular permission toggles (`can_record_attendance`, `can_update_assigned_stages`, and per-stage assignments). The owner can change the assigned stages of an existing crew leader in the invite modal (SCRUM-92).
 - **Crew Leader invitations (`invite-crew` Edge Function, UC-02):** the owner invites by email; the function checks project ownership and stages, sends a Supabase Auth invitation, and creates the `invited` membership with its stage assignments. If the email cannot be sent, the owner gets an invitation link to share (Gmail draft). An existing account accepts the invitation from the banner after signing in (`accept_invitation`).
 - Role-based route guards (`app/(app)/_layout.tsx`, including direct URLs opened while signed out) and Supabase RLS policies (`src/supabase/migrations/20261213000002_rls_policies.sql`).
 
@@ -44,6 +44,7 @@ First integrated release of **HomeMate AI** combining the Expo React Native (Web
 
 #### F04 — AI Construction Assistant
 - Project-scoped Q&A workspace (`app/(app)/assistant.tsx`) connected to the `ask-assistant` Edge Function ("Live AI" by default; mock modes kept for testing), saved chat history with **New Chat** to clear it, 20-second timeout fallback with retry, structural/legal refusal policy, and persistent engineering safety disclaimer.
+- Questions are limited to 2,000 characters (frontend and Edge Function). Each answer lists the project records the server found missing (for example worker attendance), and AI errors are shown without technical status codes.
 - The server builds a bounded, PII-free project context (`get_ai_project_context`); totals and category usage are computed in code, and answers use the language of the question.
 - Gemini provider adapter with Deno unit tests (mock AI, no network calls).
 
@@ -54,7 +55,7 @@ First integrated release of **HomeMate AI** combining the Expo React Native (Web
 ---
 
 ### Known Limitations & Pending Items
-- **Crew permissions (SCRUM-92):** stage assignments of an existing crew leader cannot be changed in the modal (revoke and invite again instead), and **Decline** only hides the invitation on that device.
+- **Declining an invitation:** the schema has no declined status, so **Decline** hides the invitation for that account on that device only; the owner still sees it as invited until revoked.
 - **Invitation email:** without custom SMTP, Supabase only emails the project team, so invitations usually go through the shared link.
 - **Project selection:** reloading the page selects the first project again; use the in-app menu to move between screens.
 - **AI availability:** the AI provider occasionally answers HTTP 503; the app shows the error with a retry button.

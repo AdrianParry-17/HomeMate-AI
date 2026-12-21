@@ -26,6 +26,7 @@ This guide explains how **Household Owners** and **Crew Leaders** use HomeMate A
   - **Update Assigned Stages** (select one or more construction stages)
   - Click **Send Invitation**. HomeMate AI emails the invitation when it can. If the email cannot be sent, a Gmail draft opens with an invitation link for you to send; if the person already has an account, they simply sign in.
 - **Crew Leader Acceptance:** When an invited Crew Leader signs in, an invitation banner appears at the top of the workspace with **Accept Invitation** and **Decline** buttons.
+- **Change Permissions:** In **Crew Leaders & Permissions**, tap a crew leader's permission buttons to switch attendance or stage updates on or off, and tap stage names to change which stages they may update.
 - **Revoke Access:** In **Crew Leaders & Permissions**, revoke a crew leader to remove their access; invite them again to restore it.
 
 ---
