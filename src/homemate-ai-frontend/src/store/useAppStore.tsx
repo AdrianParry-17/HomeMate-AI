@@ -8,7 +8,12 @@ import React, {
 } from "react";
 import { ActivityIndicator, Platform, Text, View } from "react-native";
 import { initialAuthLinkType, isSupabaseConfigured, supabase } from "../lib/supabase";
-import { describeError, loadWorkspace } from "../services/projectRepository";
+import {
+  describeError,
+  loadWorkspace,
+  SessionUser,
+  toSessionUser,
+} from "../services/projectRepository";
 import {
   AccountRolePreference,
   AiChatMessage,
@@ -260,7 +265,7 @@ function authRedirectUrl(): string | undefined {
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
-  const [sessionUser, setSessionUser] = useState<{ id: string; email?: string } | null>(
+  const [sessionUser, setSessionUser] = useState<SessionUser | null>(
     null
   );
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
@@ -287,7 +292,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const loadFor = useCallback(
-    async (user: { id: string; email?: string }) => {
+    async (user: SessionUser) => {
       const data = await loadWorkspace(user);
       setCurrentUser(data.profile);
       setUsers(data.users);
@@ -315,9 +320,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     supabase.auth.getSession().then(async ({ data }) => {
       const user = data.session?.user;
       if (user && !cancelled) {
-        setSessionUser({ id: user.id, email: user.email });
+        const restored = toSessionUser(user);
+        setSessionUser(restored);
         try {
-          await loadFor({ id: user.id, email: user.email });
+          await loadFor(restored);
         } catch {
           // The screen will show empty data; the user can sign in again.
         }
@@ -333,7 +339,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setSessionUser(null);
         clearWorkspace();
       } else {
-        setSessionUser({ id: session.user.id, email: session.user.email });
+        setSessionUser(toSessionUser(session.user));
       }
     });
 
@@ -463,7 +469,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return { ok: false, error: describeError(error, "Sign in failed.") };
     }
 
-    const user = { id: data.user.id, email: data.user.email };
+    const user = toSessionUser(data.user);
     setSessionUser(user);
     try {
       const ws = await loadFor(user);
