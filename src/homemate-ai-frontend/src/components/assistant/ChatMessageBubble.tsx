@@ -46,6 +46,19 @@ export function ChatMessageBubble({ message }: Props) {
           {message.content}
         </Text>
 
+        {/* UC-10 A1 / TC-F04-12: records the server found missing for this
+            project, so the owner sees them whatever the AI text says. */}
+        {message.missingRecords && message.missingRecords.length > 0 && (
+          <View className="px-2.5 py-2 rounded-lg bg-amber-50 border border-amber-200">
+            <Text className="text-[11px] font-bold text-amber-900">
+              Missing project records
+            </Text>
+            <Text className="text-[11px] text-amber-900 leading-relaxed">
+              {message.missingRecords.join(" · ")}
+            </Text>
+          </View>
+        )}
+
         {/* Mandatory Disclaimer on every AI response (BR-12, NFR-08, AC-09) */}
         <View className="pt-2 border-t border-slate-200/80 flex-row items-start gap-1.5">
           <Ionicons
