@@ -111,6 +111,20 @@ Target: [HomeMate AI on Vercel](https://homemateai.vercel.app), signed-in demo O
 - **TC-NFR-04 — ignore rules.** Missing ignore coverage for example env paths and harmless literal occurrences are distinct from exposing a secret. The scan did not find a matching credential shape. No secret values, credentials, raw HAR or traces are published.
 - **Earlier local login-port note:** in a previous run auth and workspace reads succeeded while the page remained on /login; navigating normally to /dashboard in that authenticated session worked. This is not marked as a confirmed product defect for this C4 run.
 
+## Fixes merged after these runs
+
+Added on behalf of Võ Thúc Trí by Huỳnh Minh Hùng (team lead), because Trí could not access the repository at the time. The test results above are Trí's and are unchanged; this section only lists the product changes made in response to them, so the next retest knows what changed.
+
+| Case | Finding | Change on `main` | Retest status |
+|---|---|---|---|
+| TC-F02-07 | No field feedback before Confirm | [PR #39](https://github.com/AdrianParry-17/HomeMate-AI/pull/39): each draft row is validated while editing; invalid rows show the error and Confirm & Save is disabled | Hosted retest above: Pass |
+| TC-F04-08 | "HTTP 503" shown to the user | [PR #39](https://github.com/AdrianParry-17/HomeMate-AI/pull/39): plain messages in the Web App and Edge Functions; status codes only in server logs | Hosted retest above: no status code shown (Partial, upstream status not forced) |
+| TC-NFR-04 | `.env.production` / root `.env.local` not ignored | [PR #39](https://github.com/AdrianParry-17/HomeMate-AI/pull/39): root `.gitignore` and frontend ignore every `.env` / `.env.*` except `.env.example` | Not re-run |
+| TC-NFR-09 | Console error "Cannot manually set color scheme" | [PR #39](https://github.com/AdrianParry-17/HomeMate-AI/pull/39): NativeWind `darkMode: "class"` (the app is light-only) | Not re-run in Edge |
+| TC-F04-12 | Answer did not name missing labour records | [PR #41](https://github.com/AdrianParry-17/HomeMate-AI/pull/41): every answer shows the records the server found missing (budget, allocations, stages, expenses, attendance in the last 30 days) | Not re-run |
+| TC-F04-06 | 8,000-character question rejected | No code change. The question limit is 2,000 characters in both the Web App and `ask-assistant`; 8,000 is the storage limit of `ai_chat_messages.content`. PA4C should use 2,000 / 2,001 as the boundary | Contract decision |
+| TC-F04-05 | 6 messages kept instead of 6 pairs | No code change. ADR-004 says "the last 6 chat turns"; the RPC keeps 6 messages. PA4C and ADR-004 should state the same unit | Contract decision |
+
 ## Real screenshots
 
 Original screenshots are linked once in the matching local matrix rows. They show the app running on **localhost** with synthetic data. In the two AI suites the browser was fed mocked Edge responses or used the built-in UI mock; the screenshots are real UI evidence, not real Gemini answers or Vercel evidence.
