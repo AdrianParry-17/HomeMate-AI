@@ -12,6 +12,7 @@ import {
   StageSummary,
   UserProfile,
 } from "../types/domain";
+import { resolveDefaultRole } from "../utils/roles";
 
 interface StageRow {
   id: string;
@@ -157,10 +158,22 @@ export interface WorkspaceData {
   memberships: ProjectMember[];
 }
 
-export async function loadWorkspace(user: {
+export interface SessionUser {
   id: string;
   email?: string;
-}): Promise<WorkspaceData> {
+  storedRole?: unknown; // default_role from the sign-up form, if any
+}
+
+// Keeps only what the app needs from the Supabase Auth user.
+export function toSessionUser(user: {
+  id: string;
+  email?: string;
+  user_metadata?: Record<string, unknown>;
+}): SessionUser {
+  return { id: user.id, email: user.email, storedRole: user.user_metadata?.default_role };
+}
+
+export async function loadWorkspace(user: SessionUser): Promise<WorkspaceData> {
   const email = (user.email ?? "").toLowerCase();
 
   const [profileRes, projectRes, memberRes] = await Promise.all([
@@ -194,15 +207,18 @@ export async function loadWorkspace(user: {
   if (projectRes.error) throw projectRes.error;
   if (memberRes.error) throw memberRes.error;
 
+  const memberRows = (memberRes.data ?? []) as unknown as MemberRow[];
   const profile: UserProfile = {
     id: user.id,
     email,
     fullName: profileRes.data?.full_name ?? email,
     emailVerified: true,
-    defaultRole: "owner",
+    defaultRole: resolveDefaultRole(
+      user.storedRole,
+      memberRows.some((m) => m.user_id === user.id)
+    ),
   };
 
-  const memberRows = (memberRes.data ?? []) as unknown as MemberRow[];
   const memberships: ProjectMember[] = memberRows.map((m) => {
     const name = one(m.profiles)?.full_name ?? "";
     return {

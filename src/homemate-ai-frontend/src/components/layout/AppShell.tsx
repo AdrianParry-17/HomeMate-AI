@@ -15,6 +15,7 @@ import {
 } from "react-native-safe-area-context";
 import { useAppStore } from "../../store/useAppStore";
 import { WorkspaceTab } from "../../types/domain";
+import { getRoleLabel } from "../../utils/roles";
 import { CreateProjectModal } from "../modals/CreateProjectModal";
 import { InviteCrewModal } from "../modals/InviteCrewModal";
 import { ProjectSwitcher } from "./ProjectSwitcher";
@@ -76,6 +77,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     declineInvitation,
     signOut,
   } = useAppStore();
+
+  const roleLabel = getRoleLabel(currentUser, currentProject, access);
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -164,7 +167,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </Text>
           </View>
           <Text className="text-[11px] text-emerald-800">
-            Role: {access.isOwner ? "Household Owner" : "Crew Leader"}
+            Role: {roleLabel}
           </Text>
         </View>
 
@@ -227,7 +230,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {currentUser?.fullName}
               </Text>
               <Text className="text-[10px] text-brand-textMuted">
-                {access.isOwner ? "Household Owner" : "Crew Leader"}
+                {roleLabel}
               </Text>
             </View>
           )}
