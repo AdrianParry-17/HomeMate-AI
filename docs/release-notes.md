@@ -7,6 +7,7 @@ First integrated release of **HomeMate AI** combining the Expo React Native (Web
 
 - **Live app:** <https://homemateai.vercel.app> — web build from `main` on Vercel ([ADR-010](design/adr/ADR-010-expo-web-on-vercel.md); `src/homemate-ai-frontend/vercel.json`).
 - **Edge Functions deployed:** `ask-assistant`, `generate-stage-plan`, `invite-crew`.
+- **E-mail:** the production Supabase project sends sign-up, password-reset and invitation e-mails through custom SMTP.
 
 ---
 
@@ -56,7 +57,9 @@ First integrated release of **HomeMate AI** combining the Expo React Native (Web
 
 ### Known Limitations & Pending Items
 - **Declining an invitation:** the schema has no declined status, so **Decline** hides the invitation for that account on that device only; the owner still sees it as invited until revoked.
-- **Invitation email:** without custom SMTP, Supabase only emails the project team, so invitations usually go through the shared link.
+- **Accounts without a project:** the header and sidebar show "Crew Leader" until the user creates or joins a project.
+- **Invitations:** the invitation banner shows the project id instead of its name until the invitation is accepted, and inviting a person who already has an account still opens a Gmail draft.
+- **Expired reset links:** opening an expired or used reset link while signed in goes to the dashboard without an expiry message.
 - **Project selection:** reloading the page selects the first project again; use the in-app menu to move between screens.
 - **AI availability:** the AI provider occasionally answers HTTP 503; the app shows the error with a retry button.
-- **End-to-End Playwright Suite:** browser tests and their CI job are in review (PR #33, SCRUM-81); execution results are recorded in `docs/test/PA5-Test-Execution-Summary-Tri.md`.
+- **Test results:** Playwright tests run in CI on every pull request (SCRUM-81); execution results are in `docs/test/PA5-Test-Execution-Summary-Tri.md` (C3/C4) and `docs/test/PA5-C5-Test-Execution-Summary.md` (C5).
